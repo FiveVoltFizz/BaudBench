@@ -1,6 +1,6 @@
-//! Solder mask and gold. The dark ground is the purple-black of an OSH Park board,
-//! the single accent is its ENIG plating, and traces follow bench convention:
-//! warm for power, cool for logic, plain for text.
+//! Black and gold. The dark ground is close to black and all but neutral, so that
+//! color belongs to the signals. The single accent is gold plating, and traces
+//! follow bench convention: warm for power, cool for logic, plain for text.
 
 use bbench_ingest::store::Severity;
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Stroke, TextStyle, Visuals};
@@ -37,14 +37,14 @@ impl Theme {
     pub fn dark() -> Self {
         Self {
             dark: true,
-            mask: rgb(0x100D15),
-            panel: rgb(0x19151F),
-            raised: rgb(0x272130),
-            line: rgb(0x352D41),
-            grid: rgb(0x1E1926),
-            text: rgb(0xEFEBF4),
-            muted: rgb(0xA79EB6),
-            faint: rgb(0x756B85),
+            mask: rgb(0x070709),
+            panel: rgb(0x0E0E11),
+            raised: rgb(0x1D1D22),
+            line: rgb(0x2E2E35),
+            grid: rgb(0x151518),
+            text: rgb(0xF3F3F6),
+            muted: rgb(0xA8A8B2),
+            faint: rgb(0x7F7F8A),
             gold: rgb(0xF2C66D),
             tin: rgb(0x9FD8F2),
             ok: rgb(0x6FD9A0),
