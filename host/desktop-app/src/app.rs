@@ -1,17 +1,25 @@
 use crate::{
     commands::{self, Command, Palette},
-    panels, serial, shot,
+    decode, panels, serial, shot,
     start::{Choice, Connect, primary},
     wifi::{self, Wifi},
 };
 use bbench_ingest::{
     Engine, Session,
+    decode::{Decoders, Format},
     link::Uri,
     record,
     session::{Incident, StreamData},
     sim::{self, Role, SCENARIOS},
 };
-use bbench_timeline::{Theme, View, console::Console, gpu, theme::*, timeline, view::RailScale};
+use bbench_timeline::{
+    Theme, View,
+    console::{Console, Show},
+    gpu,
+    theme::*,
+    timeline,
+    view::RailScale,
+};
 use eframe::egui::{self, Align, Frame, Layout, Margin, Panel, RichText, Stroke, Ui, vec2};
 use egui_dock::{DockArea, DockState, NodeIndex};
 use egui_phosphor::regular as icon;
@@ -24,9 +32,11 @@ use std::{
 enum Tab {
     Timeline,
     Console,
+    Buses,
     Probes,
     Incidents,
     Measure,
+    Decode,
 }
 
 enum Overlay {
@@ -49,6 +59,8 @@ pub struct App {
     title: String,
     view: View,
     console: Console,
+    buses: Console,
+    decoders: Decoders,
     input: serial::Input,
     /// Show the panels even though the session is only a console.
     panels: bool,
@@ -70,10 +82,16 @@ fn layout(width: f32) -> DockState<Tab> {
     let probes = (205.0 / (width * (1.0 - side))).clamp(0.12, 0.34);
     let mut d = DockState::new(vec![Tab::Timeline]);
     let t = d.main_surface_mut();
-    let [main, _] = t.split_right(NodeIndex::root(), 1.0 - side, vec![Tab::Incidents, Tab::Measure]);
+    let [main, _] = t.split_right(NodeIndex::root(), 1.0 - side, vec![Tab::Incidents, Tab::Measure, Tab::Decode]);
     let [main, _] = t.split_left(main, probes, vec![Tab::Probes]);
-    t.split_below(main, 0.72, vec![Tab::Console]);
+    t.split_below(main, 0.72, vec![Tab::Console, Tab::Buses]);
     d
+}
+
+fn bus_console() -> Console {
+    let mut c = Console::default();
+    c.show = Show::Buses;
+    c
 }
 
 impl App {
@@ -92,6 +110,8 @@ impl App {
             title: String::new(),
             view: View::default(),
             console: Console::default(),
+            buses: bus_console(),
+            decoders: Decoders::default(),
             input: Default::default(),
             panels: false,
             dock: layout(1440.0),
@@ -134,6 +154,7 @@ impl App {
         self.engine = None;
         self.session = Default::default();
         (self.view, self.console) = (View::default(), Console::default());
+        (self.buses, self.decoders) = (bus_console(), Decoders::default());
         self.incidents = (0, 0.0, vec![]);
         (self.input, self.panels) = (Default::default(), false);
         self.title.clear();
@@ -282,6 +303,10 @@ impl App {
             Command::RailScale => {
                 self.view.rails = if self.view.rails == RailScale::Fit { RailScale::Absolute } else { RailScale::Fit };
             }
+            Command::Decode => {
+                drop(s);
+                self.reveal(Tab::Decode);
+            }
             Command::Theme => {
                 self.theme = if self.theme.dark { Theme::light() } else { Theme::dark() };
                 self.theme.apply(ctx);
@@ -353,6 +378,7 @@ impl App {
                 (Command::Fit, self.view.follows_whole()),
                 (Command::ZoomToCursors, false),
                 (Command::RailScale, self.view.rails == RailScale::Fit),
+                (Command::Decode, false),
             ] {
                 if full {
                     break;
@@ -450,7 +476,9 @@ impl App {
             }
             self.view.finish_animation();
         }
-        if self.frame == 30 {
+        let clicks = self.options.clicks.len();
+        // What a click set in motion gets time to come to rest.
+        if self.frame as usize == 30 + clicks * shot::PER_CLICK + if clicks > 0 { 90 } else { 0 } {
             shot::capture(ctx, path);
         }
     }
@@ -462,6 +490,8 @@ struct Tabs<'a> {
     incidents: &'a [Incident],
     view: &'a mut View,
     console: &'a mut Console,
+    buses: &'a mut Console,
+    decoders: &'a mut Decoders,
     input: &'a mut serial::Input,
     theme: &'a Theme,
     gpu: bool,
@@ -470,16 +500,45 @@ struct Tabs<'a> {
 }
 
 impl Tabs<'_> {
+    fn bus_tab(&mut self, ui: &mut Ui) {
+        let t = self.theme;
+        Frame::new().inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let room = ui.available_width();
+                serial::filter_box(ui, self.buses, (room - 560.0).clamp(80.0, 210.0));
+                serial::level_box(ui, self.buses);
+                serial::time_box(ui, self.buses, "From cursor A");
+                let buses = &mut self.decoders.buses;
+                if let Some(first) = buses.first().map(|b| b.format) {
+                    let same = buses.iter().all(|b| b.format == first).then_some(first);
+                    if let Some(f) = decode::format_buttons(ui, t, same) {
+                        buses.iter_mut().for_each(|b| b.format = f);
+                        self.decoders.touch();
+                    }
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(RichText::new(format!("{} rows", self.buses.len())).color(t.faint));
+                });
+            });
+        });
+        self.buses.show(ui, self.s, self.decoders, self.view, t);
+    }
+
     fn console_tab(&mut self, ui: &mut Ui) {
         let t = self.theme;
         Frame::new().inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 let room = ui.available_width();
-                serial::filter_box(ui, self.console, (room - 460.0).clamp(80.0, 210.0));
+                serial::filter_box(ui, self.console, (room - 640.0).clamp(80.0, 210.0));
                 serial::level_box(ui, self.console);
                 serial::time_box(ui, self.console, "From cursor A");
-                ui.checkbox(&mut self.console.events, if room > 740.0 { "Show rail and logic events" } else { "Events" })
-                    .on_hover_text("Mix rail and logic events in with the console lines");
+                decode::serial_box(ui, self.view);
+                ui.checkbox(&mut self.console.events, "Events").on_hover_text("Mix rail and logic events in with the console lines");
+                if !self.decoders.buses.is_empty() {
+                    let mut on = self.console.show == Show::SerialAndBuses;
+                    ui.checkbox(&mut on, "Bus data").on_hover_text("Mix decoded transfers in with the console lines");
+                    self.console.show = if on { Show::SerialAndBuses } else { Show::Serial };
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new(format!("{} rows", self.console.len())).color(t.faint));
                 });
@@ -493,7 +552,7 @@ impl Tabs<'_> {
             });
         let input = if target.is_some() { 36.0 } else { 0.0 };
         let size = vec2(ui.available_width(), ui.available_height() - input);
-        ui.allocate_ui(size, |ui| self.console.show(ui, self.s, self.view, t));
+        ui.allocate_ui(size, |ui| self.console.show(ui, self.s, self.decoders, self.view, t));
         if let Some((e, source, channel, name)) = target {
             Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
                 let edit = egui::TextEdit::singleline(&mut self.input.text)
@@ -517,6 +576,8 @@ impl egui_dock::TabViewer for Tabs<'_> {
         let t = match tab {
             Tab::Timeline => "Timeline",
             Tab::Console => "Console",
+            Tab::Buses => "Bus data",
+            Tab::Decode => "Decode",
             Tab::Probes => "Probes",
             Tab::Incidents => "Incidents",
             Tab::Measure => "Measure",
@@ -532,8 +593,13 @@ impl egui_dock::TabViewer for Tabs<'_> {
     fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
         let pad = Margin { left: 10, right: 8, top: 6, bottom: 4 };
         match tab {
-            Tab::Timeline => timeline::show(ui, self.s, self.incidents, self.view, self.theme, self.gpu),
+            Tab::Timeline => timeline::show(ui, self.s, self.decoders, self.incidents, self.view, self.theme, self.gpu),
             Tab::Console => self.console_tab(ui),
+            Tab::Buses => self.bus_tab(ui),
+            Tab::Decode => {
+                let f = Frame::new().inner_margin(pad);
+                f.show(ui, |ui| decode::show(ui, self.s, self.engine, self.decoders, self.view, self.theme));
+            }
             Tab::Probes => {
                 Frame::new().inner_margin(pad).show(ui, |ui| self.action = panels::probes(ui, self.s, self.engine, self.view, self.theme));
             }
@@ -548,14 +614,38 @@ impl egui_dock::TabViewer for Tabs<'_> {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        if self.options.shot.is_some() {
+            // The real mouse has no business in a scripted picture.
+            input.events.retain(|e| !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerGone | egui::Event::MouseMoved(_)));
+            let at = |p: (f64, f64)| egui::pos2(p.0 as f32, p.1 as f32);
+            let step = (self.frame as usize).saturating_sub(shot::FIRST_CLICK);
+            let click = self.options.clicks.get(step / shot::PER_CLICK).filter(|_| self.frame as usize >= shot::FIRST_CLICK);
+            if let Some(p) = click.map(|p| at(*p)) {
+                input.events.push(egui::Event::PointerMoved(p));
+                if let k @ 2..4 = step % shot::PER_CLICK {
+                    let (button, modifiers) = (egui::PointerButton::Primary, Default::default());
+                    input.events.push(egui::Event::PointerButton { pos: p, button, pressed: k == 2, modifiers });
+                }
+            } else if let Some(p) = self.options.pointer {
+                input.events.push(egui::Event::PointerMoved(at(p)));
+            }
+        }
+    }
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.finish_load(&ctx);
         self.script(&ctx);
         if !std::mem::replace(&mut self.sized, true) {
             self.dock = layout(ctx.content_rect().width());
-            if self.options.open.as_deref() == Some("measure") {
-                self.reveal(Tab::Measure);
+            for part in self.options.open.clone().unwrap_or_default().split(',') {
+                match part {
+                    "measure" => self.reveal(Tab::Measure),
+                    "decode" => self.reveal(Tab::Decode),
+                    "buses" => self.reveal(Tab::Buses),
+                    "bytes" => self.view.serial = Format::Hex,
+                    _ => {}
+                }
             }
         }
         let now = ctx.input(|i| i.time);
@@ -572,6 +662,9 @@ impl eframe::App for App {
                 ctx.request_repaint();
             } else if self.engine.is_some() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+            if !self.decoders.update(&s) {
+                ctx.request_repaint();
             }
             // Live data changes every frame, so regroup at 5 Hz; a loaded file is grouped at once.
             if s.revision != self.incidents.0 && (self.engine.is_none() || now - self.incidents.1 > 0.2) {
@@ -601,7 +694,16 @@ impl eframe::App for App {
             }
             self.view.hover = None;
             if s.is_console_only() && !self.panels {
-                return serial::show(ui, &s, self.engine.as_ref(), &mut self.view, &mut self.console, &mut self.input, &theme);
+                return serial::show(
+                    ui,
+                    &s,
+                    &self.decoders,
+                    self.engine.as_ref(),
+                    &mut self.view,
+                    &mut self.console,
+                    &mut self.input,
+                    &theme,
+                );
             }
             let style = self.dock_style(ui);
             let mut tabs = Tabs {
@@ -610,6 +712,8 @@ impl eframe::App for App {
                 incidents: &self.incidents.2,
                 view: &mut self.view,
                 console: &mut self.console,
+                buses: &mut self.buses,
+                decoders: &mut self.decoders,
                 input: &mut self.input,
                 theme: &theme,
                 gpu: self.gpu,

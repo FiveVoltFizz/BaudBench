@@ -154,6 +154,15 @@ impl EdgeStore {
         self.broken = true;
     }
 
+    /// The newest data was lost, so the level is not known to have held.
+    pub fn is_broken(&self) -> bool {
+        self.broken
+    }
+    /// Time, new state and lines that toggled. None toggle where a known region begins.
+    pub fn change(&self, i: usize) -> (Ns, u32, u32) {
+        (self.t[i], self.state[i], self.toggled.leaves()[i])
+    }
+
     /// Index range of changes with `r.start <= t < r.end`.
     pub fn range(&self, r: Range<Ns>) -> Range<usize> {
         self.t.partition_point(|&t| t < r.start)..self.t.partition_point(|&t| t < r.end)

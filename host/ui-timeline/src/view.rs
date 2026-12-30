@@ -1,6 +1,6 @@
 //! What part of the session is on screen, and the cursors on it.
 
-use bbench_ingest::{Ns, Session, analyze::Place};
+use bbench_ingest::{Ns, Session, analyze::Place, decode::Format};
 use std::collections::HashSet;
 
 pub const MIN_SPAN: f64 = 200.0; // ns
@@ -31,6 +31,8 @@ pub struct View {
     pub selected: Option<usize>,
     pub rails: RailScale,
     pub hidden: HashSet<Place>,
+    /// How serial ports are read: as text, or byte by byte.
+    pub serial: Format,
     pub(crate) lane_scroll: f32,
     /// Scroll this lane into view.
     pub(crate) show_lane: Option<Place>,
@@ -52,6 +54,7 @@ impl Default for View {
             selected: None,
             rails: RailScale::Absolute,
             hidden: HashSet::new(),
+            serial: Format::Ascii,
             lane_scroll: 0.0,
             show_lane: None,
             reveal: None,

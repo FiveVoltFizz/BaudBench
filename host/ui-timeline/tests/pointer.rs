@@ -1,12 +1,13 @@
 //! Drives the timeline with a synthetic mouse, without a window or a GPU.
 
-use bbench_ingest::{Ns, Session, record};
+use bbench_ingest::{Ns, Session, decode::Decoders, record};
 use bbench_timeline::{Theme, View, theme::install_fonts, timeline};
 use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase, pos2, vec2};
 
 struct Bench {
     ctx: egui::Context,
     session: Session,
+    decoders: Decoders,
     view: View,
     time: f64,
 }
@@ -14,10 +15,12 @@ impl Bench {
     fn new() -> Self {
         let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/brownout-bootloop.bbench");
         let session = Session::from_records(&record::read(file.as_ref()).unwrap().records);
+        let mut decoders = Decoders::default();
+        assert!(decoders.update(&session));
         let ctx = egui::Context::default();
         install_fonts(&ctx);
         Theme::dark().apply(&ctx);
-        let mut b = Self { ctx, session, view: View::default(), time: 0.0 };
+        let mut b = Self { ctx, session, decoders, view: View::default(), time: 0.0 };
         // 100 ms across the plot, with the reset at 1.4904 s in it.
         b.view.jump(1.45e9, 1.55e9);
         b.frame(vec![]);
@@ -29,8 +32,8 @@ impl Bench {
         let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0)));
         let input = RawInput { screen_rect, time: Some(self.time), events, ..Default::default() };
         let incidents = self.session.incidents();
-        let Self { ctx, session, view, .. } = self;
-        let mut out = ctx.run_ui(input, |ui| timeline::show(ui, session, &incidents, view, &Theme::dark(), false));
+        let Self { ctx, session, decoders, view, .. } = self;
+        let mut out = ctx.run_ui(input, |ui| timeline::show(ui, session, decoders, &incidents, view, &Theme::dark(), false));
         out.textures_delta.clear(); // Nobody paints.
     }
     fn button(&mut self, at: Pos2, pressed: bool, modifiers: Modifiers) {
@@ -103,4 +106,24 @@ fn dragging_pans_and_scrolling_zooms_about_the_pointer() {
     assert!(b.view.span() < span * 0.8, "scrolling up zooms in");
     let moved = (b.view.hover.unwrap() - under).abs() as f64;
     assert!(moved < span * 0.002, "the time under the pointer stays put, moved {moved} ns");
+}
+
+#[test]
+fn double_clicking_a_decoded_byte_measures_it() {
+    let mut b = Bench::new();
+    let bus = &b.decoders.buses[0];
+    let byte = bus.marks(bus.packet(0).unwrap(), 0)[1];
+    let clock = &b.session.sources[bus.source].clock;
+    let (a, z) = (clock.to_session(byte.t0), clock.to_session(byte.t1));
+    let mid = (a + z) as f64 / 2.0;
+    b.view.jump(mid - 100e3, mid + 100e3);
+    // The middle of the plot, on whichever row the bus is.
+    let hit = (100..690).step_by(8).any(|y| {
+        b.time += 1.0;
+        let at = pos2(164.0 + 836.0 / 2.0, y as f32);
+        b.click(at);
+        b.click(at);
+        b.view.cursors == [Some(a), Some(z)]
+    });
+    assert!(hit, "no row measures the byte");
 }

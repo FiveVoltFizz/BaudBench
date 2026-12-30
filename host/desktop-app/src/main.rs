@@ -2,6 +2,7 @@
 
 mod app;
 mod commands;
+mod decode;
 mod panels;
 mod plugins;
 mod serial;

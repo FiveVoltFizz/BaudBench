@@ -199,3 +199,50 @@ fn sessions_never_share_a_file() {
         });
     }
 }
+
+/// Wires, probe firmware, frames and decoders together: what the board sent is read back.
+#[test]
+fn every_bus_of_the_simulated_board_is_read() {
+    use bbench_ingest::decode::{Decoders, Format, Protocol};
+    let records = bbench_ingest::sim::generate("bus-traffic", &[bbench_ingest::sim::Role::Board], 7, 4.0).unwrap();
+    let mut s = Session::default();
+    let mut d = Decoders::default();
+    for (i, r) in records.iter().enumerate() {
+        s.apply(r);
+        if i % 50 == 0 {
+            d.update(&s); // as the app does while data arrives
+        }
+    }
+    assert!(d.update(&s));
+    let text = |name: &str, f: Format| -> Vec<String> {
+        let b = d.buses.iter().find(|b| b.protocol().name() == name).unwrap();
+        (0..b.len()).map(|i| b.describe(b.packet(i).unwrap(), f)).collect()
+    };
+    assert_eq!(d.buses.len(), 4);
+    let i2c = text("I²C", Format::Hex);
+    assert!(i2c.len() > 100 && i2c.chunks(2).all(|c| c[0] == "write 0x48  00" && c[1].starts_with("read 0x48  19 ")), "{i2c:?}");
+    let spi = text("SPI", Format::Hex);
+    assert_eq!(spi[0], "MOSI 9F 00 00 00   MISO FF EF 40 18");
+    assert!(spi[1].ends_with("42 61 75 64 42 6E 63 68"), "{}", spi[1]);
+    let uart = text("UART", Format::Ascii);
+    assert_eq!(uart[..3], ["flash: probing\\r\\n", "flash: W25Q128, 16 MB\\r\\n", "rpm=1180\\r\\n"]);
+    let mdio = text("MDIO", Format::Hex);
+    assert_eq!(mdio[0], "read PHY 1 reg 1 Status = 0x7949, link down");
+    assert!(mdio.iter().any(|l| l.ends_with("no PHY answered")));
+    assert!(mdio.last().unwrap().ends_with("link up"));
+    let found = |name| d.buses.iter().find(|b| b.protocol().name() == name).unwrap().measured();
+    assert_eq!((found("UART"), found("SPI")), (Some(19_200), Some(0)));
+    let clean = d.buses.iter().filter(|b| !matches!(b.protocol(), Protocol::Mdio { .. }));
+    assert!(clean.clone().all(|b| b.problems() == 0));
+}
+
+#[test]
+fn a_hung_transfer_is_the_last_thing_on_the_bus() {
+    use bbench_ingest::decode::{Decoders, Format};
+    let s = load("i2c-stuck-bus.bbench");
+    let mut d = Decoders::default();
+    assert!(d.update(&s));
+    let b = &d.buses[0];
+    let last = b.describe(b.packet(b.len()).expect("still open"), Format::Hex);
+    assert!(last.starts_with("read 0x48  19") && last.contains("no stop for"), "{last}");
+}

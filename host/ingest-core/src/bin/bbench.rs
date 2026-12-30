@@ -3,7 +3,9 @@
 use bbench_ingest::{
     Engine, Session,
     analyze::fmt_ns,
-    check, plugin, record,
+    check,
+    decode::{Decoders, Format},
+    plugin, record,
     session::{Source, StreamData},
     sim::{self, Role},
 };
@@ -15,6 +17,8 @@ use std::{
 
 const USAGE: &str = "\
 bbench report  <file>                 summarise a recording and its incidents
+bbench decode  <file> [hex|dec|bin|ascii]
+                                      print the traffic on every bus whose lines are named
 bbench convert <in> <out>             .bbench <-> .jsonl, chosen by extension
 bbench capture <seconds> <out> <uri>… record from one or more sources
 bbench fixtures <dir>                 regenerate the checked-in fixtures
@@ -41,6 +45,8 @@ fn main() {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let r = match a[..] {
         ["report", f] => report(Path::new(f)),
+        ["decode", f] => decode(Path::new(f), "hex"),
+        ["decode", f, x] => decode(Path::new(f), x),
         ["convert", i, o] => convert(Path::new(i), Path::new(o)),
         ["capture", s, o, ref uris @ ..] if !uris.is_empty() => capture(s, Path::new(o), uris),
         ["fixtures", d] => fixtures(Path::new(d)),
@@ -79,6 +85,25 @@ fn load(p: &Path) -> std::io::Result<Vec<record::Record>> {
         eprintln!("warning: {}: {d}; showing what could be read", p.display());
     }
     Ok(l.records)
+}
+
+fn decode(f: &Path, format: &str) -> Res {
+    let format = Format::parse(format).ok_or("the format is hex, dec, bin or ascii")?;
+    let s = Session::from_records(&load(f)?);
+    let mut d = Decoders::default();
+    while !d.update(&s) {}
+    if d.buses.is_empty() {
+        return Err("no line is named like part of a bus, such as SCL and SDA".into());
+    }
+    let mut rows: Vec<_> = d.buses.iter().flat_map(|b| (0..).map_while(|i| b.packet(i)).map(move |p| (b, p))).collect();
+    let at = |b: &bbench_ingest::decode::Decoder, t| s.sources[b.source].clock.to_session(t);
+    rows.sort_by_key(|(b, p)| at(b, p.t0));
+    let mut out = std::io::stdout().lock();
+    for (b, p) in rows {
+        use std::io::Write;
+        writeln!(out, "{:>12.6}  {:<5} {}", at(b, p.t0) as f64 * 1e-9, b.protocol().name(), b.describe(p, format))?;
+    }
+    Ok(())
 }
 
 fn convert(i: &Path, o: &Path) -> Res {

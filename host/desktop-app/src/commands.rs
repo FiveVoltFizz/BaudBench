@@ -24,6 +24,7 @@ pub enum Command {
     ClearCursors,
     Marker,
     RailScale,
+    Decode,
     Theme,
     Panels,
     ResetLayout,
@@ -52,6 +53,7 @@ pub const TABLE: &[(Command, &str, &str, Option<(Modifiers, Key)>)] = &[
     (Command::ClearCursors, icon::ERASER, "Clear cursors", Some((NONE, Key::Escape))),
     (Command::Marker, icon::FLAG, "Drop a marker now", Some((NONE, Key::M))),
     (Command::RailScale, icon::ARROWS_VERTICAL, "Rails: from zero or fit to view", Some((NONE, Key::Y))),
+    (Command::Decode, icon::BINARY, "Decode SPI, I²C, UART or Ethernet", Some((NONE, Key::D))),
     (Command::Theme, icon::CIRCLE_HALF, "Switch between dark and light", None),
     (Command::Panels, icon::SQUARE_SPLIT_VERTICAL, "Serial console: show or hide the timeline and panels", Some((NONE, Key::T))),
     (Command::ResetLayout, icon::LAYOUT, "Reset the panel layout", None),
@@ -61,7 +63,7 @@ pub const TABLE: &[(Command, &str, &str, Option<(Modifiers, Key)>)] = &[
 /// Commands that act on the timeline, which a console-only session does not show.
 pub fn needs_timeline(c: Command) -> bool {
     use Command::*;
-    matches!(c, Fit | ZoomIn | ZoomOut | ZoomToCursors | NextEdge | PreviousEdge | RailScale)
+    matches!(c, Fit | ZoomIn | ZoomOut | ZoomToCursors | NextEdge | PreviousEdge | RailScale | Decode)
 }
 
 pub fn icon_of(c: Command) -> &'static str {

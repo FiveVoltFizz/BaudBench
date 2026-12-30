@@ -36,10 +36,33 @@ pub const SCENARIOS: &[ScenarioInfo] = &[
         blurb: "The 1.2 V regulator hiccups into a short, so the CPU never speaks.",
     },
     ScenarioInfo { id: "link-overrun", title: "Overrun link", blurb: "The USB host stalls and frames go missing. Every hole is marked." },
+    ScenarioInfo {
+        id: "bus-traffic",
+        title: "Four buses at once",
+        blurb: "A flash chip, a sensor, a debug UART and an Ethernet PHY, decoded as they talk.",
+    },
     ScenarioInfo { id: "healthy-boot", title: "Healthy boot", blurb: "A known-good reference to compare against." },
 ];
 
 pub const LINES: [&str; 8] = ["nRST", "PGOOD", "SCL", "SDA", "WIFI_EN", "nINT", "LED", "BOOT0"];
+/// The same board with its buses wired to the probe as well.
+pub const BUS_LINES: [&str; 15] = [
+    "nRST",
+    "PGOOD",
+    "SCL",
+    "SDA",
+    "WIFI_EN",
+    "nINT",
+    "LED",
+    "BOOT0",
+    "FLASH_SCK",
+    "FLASH_MOSI",
+    "FLASH_MISO",
+    "FLASH_CS",
+    "DBG_TX",
+    "MDC",
+    "MDIO",
+];
 const LOGIC_LINES: [&str; 4] = ["nRST", "SCL", "SDA", "WIFI_EN"];
 const LOGIC_BITS: [u32; 4] = [0, 2, 3, 4];
 const RAILS: [AdcChannel; ADC_CH] = [
@@ -82,7 +105,7 @@ impl Board {
         self.text.push((t, ch, format!("{s}\r\n")));
     }
     fn set(&mut self, t: f64, line: &str, level: bool) {
-        let bit = LINES.iter().position(|l| *l == line).unwrap() as u8;
+        let bit = BUS_LINES.iter().position(|l| *l == line).unwrap() as u8;
         self.edges.push((t, bit, level));
     }
     /// Exponential approach to `to`, starting at the rail's current level.
@@ -133,6 +156,59 @@ impl Board {
         self.set(c + 2.0 * q, "SCL", true);
         self.set(c + 3.0 * q, "SDA", true);
         c + 4.0 * q
+    }
+    /// One selected SPI transfer in mode 0 at 50 kHz.
+    fn spi(&mut self, t: f64, bytes: &[(u8, u8)]) {
+        let h = 10e-6;
+        self.set(t, "FLASH_CS", false);
+        let (mut c, mut was) = (t + h, [None; 2]);
+        for &(out, back) in bytes {
+            for i in (0..8).rev() {
+                for (w, (line, v)) in was.iter_mut().zip([("FLASH_MOSI", out), ("FLASH_MISO", back)]) {
+                    let b = v >> i & 1 == 1;
+                    if w.replace(b) != Some(b) {
+                        self.set(c, line, b);
+                    }
+                }
+                self.set(c + h, "FLASH_SCK", true);
+                self.set(c + 2.0 * h, "FLASH_SCK", false);
+                c += 2.0 * h;
+            }
+        }
+        self.set(c + h, "FLASH_CS", true);
+    }
+    /// Text on a logic line at 19200 baud.
+    fn wire(&mut self, mut t: f64, text: &str) {
+        let bit = 1.0 / 19_200.0;
+        for b in text.bytes() {
+            let mut was = true;
+            for (i, v) in [false].into_iter().chain((0..8).map(|i| b >> i & 1 == 1)).chain([true]).enumerate() {
+                if v != was {
+                    self.set(t + i as f64 * bit, "DBG_TX", v);
+                    was = v;
+                }
+            }
+            t += 10.0 * bit;
+        }
+    }
+    /// Read a PHY register at 50 kHz. The PHY pulls the line low before it answers.
+    fn mdio_read(&mut self, t: f64, phy: u32, reg: u32, value: Option<u16>) {
+        let h = 10e-6;
+        let head = 0b0110 << 12 | phy << 7 | reg << 2 | if value.is_some() { 0b10 } else { 0b11 };
+        let word = (head as u64) << 16 | value.unwrap_or(0xFFFF) as u64;
+        let mut was = true;
+        for i in 0..64 {
+            let (c, b) = (t + i as f64 * 2.0 * h, i < 32 || word >> (63 - i) & 1 == 1);
+            if b != was {
+                self.set(c, "MDIO", b);
+                was = b;
+            }
+            self.set(c + h, "MDC", true);
+            self.set(c + 2.0 * h, "MDC", false);
+        }
+        if !was {
+            self.set(t + 128.0 * h, "MDIO", true);
+        }
     }
     fn rom_banner(&mut self, t: f64, reason: &str) {
         self.say(t, 0, "ESP-ROM:esp32s3-20210327");
@@ -188,6 +264,36 @@ impl Board {
                     b.say(t, 0, &format!("I ({:.0}) heartbeat: heap 214332 free", (t - t0) * 1000.0));
                     t += 1.0;
                 }
+            }
+            "bus-traffic" => {
+                for l in ["FLASH_CS", "DBG_TX", "MDIO"] {
+                    b.set(0.0, l, true);
+                }
+                b.power_up(t0);
+                b.rom_banner(t0 + 0.060, POWER_ON);
+                b.app_start(t0 + 0.060);
+                b.sensor_poll(t0 + 0.40, len, 11);
+                b.wire(t0 + 0.30, "flash: probing\r\n");
+                b.spi(t0 + 0.32, &[(0x9F, 0xFF), (0, 0xEF), (0, 0x40), (0, 0x18)]);
+                b.wire(t0 + 0.33, "flash: W25Q128, 16 MB\r\n");
+                b.say(t0 + 0.50, 0, "I (500) eth: waiting for link");
+                let (mut t, mut n) = (t0 + 0.42, 0u32);
+                while t < len {
+                    // Address 1 answers. The driver also asks 0, where nothing is fitted.
+                    let up = t > t0 + 2.4;
+                    b.mdio_read(t, 1, 1, Some(if up { 0x796D } else { 0x7949 }));
+                    if n % 8 == 3 {
+                        b.mdio_read(t + 0.004, 0, 2, None);
+                    }
+                    let page = n * 16;
+                    let mut read = vec![(0x03, 0xFF), ((page >> 16) as u8, 0xFF), ((page >> 8) as u8, 0xFF), (page as u8, 0xFF)];
+                    read.extend((0..8).map(|i| (0, b"BaudBnch"[i] ^ if n % 2 == 1 { 0x20 } else { 0 })));
+                    b.spi(t + 0.012, &read);
+                    b.wire(t + 0.018, &format!("rpm={}\r\n", 1180 + n * 7 % 40));
+                    t += 0.100;
+                    n += 1;
+                }
+                b.say(t0 + 2.41, 0, "I (2410) eth: link up, 100 Mbit/s full duplex");
             }
             "brownout-bootloop" => {
                 b.power_up(t0);
@@ -375,7 +481,8 @@ impl SimProbe {
                     uart.push(p);
                     cores.push(Box::new(UartCore::new(id, name, BAUD, TICK_HZ, c)));
                 }
-                cores.push(Box::new(GpioCore::new(4, "sideband", &LINES, TICK_HZ, 0, gc)));
+                let lines: &[&str] = if scenario == "bus-traffic" { &BUS_LINES } else { &LINES };
+                cores.push(Box::new(GpioCore::new(4, "sideband", lines, TICK_HZ, 0, gc)));
                 let (p, c) = leak(AdcRing::<ADC_N, 8>::new()).split();
                 adc = Some(p);
                 cores.push(Box::new(AdcCore::new(8, 12, RAILS, CONV_TICKS << 8, c)));

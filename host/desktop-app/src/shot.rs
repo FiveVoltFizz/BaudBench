@@ -5,6 +5,10 @@ use bbench_ingest::Ns;
 use eframe::egui;
 use std::path::PathBuf;
 
+/// Frames before the first click, and from one click to the next.
+pub const FIRST_CLICK: usize = 10;
+pub const PER_CLICK: usize = 12;
+
 #[derive(Clone, Debug)]
 pub struct Options {
     pub inputs: Vec<String>,
@@ -16,6 +20,10 @@ pub struct Options {
     pub range: Option<(f64, f64)>,
     pub cursors: Option<(Ns, Ns)>,
     pub open: Option<String>,
+    /// Where the pointer rests, in points.
+    pub pointer: Option<(f64, f64)>,
+    /// Places to click first, one after the other. The same place twice in a row is a double click.
+    pub clicks: Vec<(f64, f64)>,
     /// Let live sources run this long before the shot.
     pub wait: f64,
 }
@@ -31,6 +39,8 @@ impl Options {
             range: None,
             cursors: None,
             open: None,
+            pointer: None,
+            clicks: vec![],
             wait: 0.0,
         };
         let mut it = args;
@@ -48,6 +58,8 @@ impl Options {
                 "--incident" => o.incident = Some(value()?.parse().map_err(|_| "--incident needs a number")?),
                 "--range" => o.range = Some(pair(value()?, ',')?),
                 "--cursors" => o.cursors = Some(pair(value()?, ',').map(|p| ((p.0 * 1e9) as Ns, (p.1 * 1e9) as Ns))?),
+                "--pointer" => o.pointer = Some(pair(value()?, ',')?),
+                "--click" => o.clicks.push(pair(value()?, ',')?),
                 "--open" => o.open = Some(value()?),
                 "--wait" => o.wait = value()?.parse().map_err(|_| "--wait needs seconds")?,
                 "-h" | "--help" => return Err("BaudBench".into()),

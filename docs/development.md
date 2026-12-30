@@ -71,9 +71,11 @@ cargo run -p baudbench -- fixtures/brownout-bootloop.bbench --incident 2 --shot 
 |---|---|
 | `--size 1440x900` | Window size in points |
 | `--incident 2` | Focus an incident, counting from 1 |
+| `--pointer 700,480` | Rest the pointer there, to show what appears on hover |
+| `--click 1200,190` | Click there first. Repeat it for a sequence |
 | `--range 1.8,3.6` | Visible range in seconds |
 | `--cursors 1.49,1.54` | Place A and B |
-| `--open connect` | `connect`, `connect:<scheme>`, `palette`, `wifi` or `measure` |
+| `--open connect` | `connect`, `connect:<scheme>`, `palette` or `wifi`; or tabs, such as `decode,buses` or `measure`; `bytes` shows serial data in hex |
 | `--wait 4` | Let live sources run first |
 | `--light` | Light theme |
 

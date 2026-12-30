@@ -10,6 +10,7 @@ use crate::{
 use bbench_ingest::{
     Ns, Session,
     analyze::{Place, fmt_ns},
+    decode::{Decoder, Decoders, Format, Kind, Mark},
     session::{Incident, StreamData},
     store::{AnalogStore, EdgeStore, Severity, UartStore},
 };
@@ -28,6 +29,37 @@ pub struct Lane {
     pub color: Color32,
     /// 0 power, 1 logic, 2 console.
     pub section: u8,
+    /// Decoded values instead of a signal: position in [`Decoders::buses`], and row.
+    pub bus: Option<(usize, usize)>,
+}
+
+/// Where a decoder's lane lives, next to the real lines of the port.
+pub fn bus_place(d: &Decoder, row: usize) -> Place {
+    Place { source: d.source, stream: d.stream, line: 1000 + d.id * 2 + row }
+}
+
+/// All lanes with the decoded buses, each under the last line it is made of.
+fn with_buses(s: &Session, d: &Decoders, theme: &Theme) -> Vec<Lane> {
+    let mut out = lanes(s, theme);
+    for (i, b) in d.buses.iter().enumerate() {
+        let lines = b.protocol().lines();
+        let on_port = |l: &Lane| (l.place.source, l.place.stream) == (b.source, b.stream);
+        let mine = |l: &Lane| on_port(l) && l.bus.is_none() && lines.contains(&l.place.line);
+        let Some(mut at) = out.iter().rposition(mine) else { continue };
+        while out.get(at + 1).is_some_and(|l| l.bus.is_some()) {
+            at += 1;
+        }
+        for row in 0..b.rows() {
+            let name = match (b.rows(), row) {
+                (2, 0) => "SPI MOSI".into(),
+                (2, _) => "SPI MISO".into(),
+                _ => b.protocol().name().to_owned(),
+            };
+            let lane = Lane { place: bus_place(b, row), name, color: theme.probe(b.source), section: 1, bus: Some((i, row)) };
+            out.insert(at + 1 + row, lane);
+        }
+    }
+    out
 }
 
 /// Every lane in display order, hidden ones included.
@@ -39,7 +71,7 @@ pub fn lanes(s: &Session, theme: &Theme) -> Vec<Lane> {
             let place = Place { source: si, stream: i, line: 0 };
             match &st.data {
                 StreamData::Adc(_) => {
-                    out.push(Lane { place, name: st.name.clone(), color: theme.rail(rail), section: 0 });
+                    out.push(Lane { place, name: st.name.clone(), color: theme.rail(rail), section: 0, bus: None });
                     rail += 1;
                 }
                 StreamData::Gpio(g) => out.extend(g.names.iter().enumerate().map(|(line, n)| Lane {
@@ -47,8 +79,9 @@ pub fn lanes(s: &Session, theme: &Theme) -> Vec<Lane> {
                     name: n.clone(),
                     color: theme.probe(si),
                     section: 1,
+                    bus: None,
                 })),
-                StreamData::Uart(_) => out.push(Lane { place, name: st.name.clone(), color: theme.text, section: 2 }),
+                StreamData::Uart(_) => out.push(Lane { place, name: st.name.clone(), color: theme.text, section: 2, bus: None }),
             }
         }
     }
@@ -75,7 +108,7 @@ impl Scale {
     }
 }
 
-pub fn show(ui: &mut Ui, s: &Session, incidents: &[Incident], view: &mut View, theme: &Theme, gpu: bool) {
+pub fn show(ui: &mut Ui, s: &Session, d: &Decoders, incidents: &[Incident], view: &mut View, theme: &Theme, gpu: bool) {
     let full = ui.available_rect_before_wrap();
     ui.allocate_rect(full, Sense::hover());
     let plot = Rect::from_min_max(full.min + vec2(HEADER, OVERVIEW + RULER), full.max);
@@ -86,7 +119,7 @@ pub fn show(ui: &mut Ui, s: &Session, incidents: &[Incident], view: &mut View, t
     p.rect_filled(full, 0.0, theme.mask);
 
     // --- Layout: fixed logic and console lanes, rails share what is left.
-    let lanes: Vec<Lane> = lanes(s, theme).into_iter().filter(|l| !view.hidden.contains(&l.place)).collect();
+    let lanes: Vec<Lane> = with_buses(s, d, theme).into_iter().filter(|l| !view.hidden.contains(&l.place)).collect();
     let rails = lanes.iter().filter(|l| l.section == 0).count() as f32;
     let sections = lanes.windows(2).filter(|w| w[0].section != w[1].section).count() as f32;
     // Consoles are pinned to the bottom edge; rails and logic scroll above them.
@@ -134,6 +167,7 @@ pub fn show(ui: &mut Ui, s: &Session, incidents: &[Incident], view: &mut View, t
     );
     let (scroll, pinch, shift) = ui.input(|i| (i.smooth_scroll_delta(), i.zoom_delta() as f64, i.modifiers.shift));
     let mut snapped = None;
+    let mut tip = None;
     if resp.contains_pointer() {
         let at = resp.hover_pos().unwrap_or(plot.center());
         let t = scale(view).t(at.x) as f64;
@@ -164,7 +198,23 @@ pub fn show(ui: &mut Ui, s: &Session, incidents: &[Incident], view: &mut View, t
         let mut t = sc.t(at.x);
         if let Some(i) = rects.iter().rposition(|r| r.y_range().contains(at.y)) {
             let l = &lanes[i];
-            if let StreamData::Gpio(g) = &s.stream(l.place).data {
+            if let Some((b, row)) = l.bus {
+                let clock = &s.sources[l.place.source].clock;
+                if let Some((packet, mark)) = d.buses[b].at(row, clock.to_device(t)) {
+                    // One value when it can be made out, otherwise the whole transfer.
+                    let wide = |m: &&Mark| (m.t1 - m.t0) as f64 / sc.ns_per_pt > 9.0;
+                    let ends = mark.filter(wide).map_or((packet.t0, packet.t1), |m| (m.t0, m.t1));
+                    let ends = [clock.to_session(ends.0), clock.to_session(ends.1)];
+                    tip = Some((b, packet, mark.filter(wide)));
+                    if resp.double_clicked() {
+                        view.cursors = ends.map(Some);
+                    }
+                    if let Some(e) = ends.into_iter().find(|e| (sc.x(*e) - at.x).abs() < 7.0) {
+                        t = e;
+                        snapped = Some(pos2(sc.x(e), rects[i].center().y));
+                    }
+                }
+            } else if let StreamData::Gpio(g) = &s.stream(l.place).data {
                 let clock = &s.sources[l.place.source].clock;
                 let d = clock.to_device(t);
                 let reach = |f| g.seek_edge(l.place.line, d + if f { -1 } else { 1 }, f).map(|e| clock.to_session(e));
@@ -229,10 +279,14 @@ pub fn show(ui: &mut Ui, s: &Session, incidents: &[Incident], view: &mut View, t
                 }
             }
         }
+        if let Some((b, row)) = l.bus {
+            bus(&pp, &d.buses[b], row, clock, sc, *r, l.color, theme);
+            continue;
+        }
         match &st.data {
             StreamData::Adc(a) => *y_range = analog(&mut tr, a, clock, sc, *r, l.color, view.rails, theme, ui, l.place),
             StreamData::Gpio(g) => digital(&mut tr, &pp, g, l.place.line, clock, sc, *r, l.color, theme),
-            StreamData::Uart(u) => console(&pp, u, clock, sc, *r, theme),
+            StreamData::Uart(u) => console(&pp, u, clock, sc, *r, view.serial, theme),
         }
     }
     tr.paint(&pp.with_clip_rect(upper), plot, gpu);
@@ -266,6 +320,25 @@ pub fn show(ui: &mut Ui, s: &Session, incidents: &[Incident], view: &mut View, t
         }
     }
 
+    if let (Some((b, packet, mark)), Some(at)) = (tip, resp.hover_pos().filter(|_| !resp.dragged())) {
+        let b = &d.buses[b];
+        let mut job = egui::text::LayoutJob::default();
+        let mut line = |text: String, font, color| job.append(&text, 0.0, egui::TextFormat::simple(font, color));
+        if let Some(m) = mark {
+            line(b.explain(m) + "\n", mono_medium(12.5), theme.text);
+        }
+        line(b.describe(packet, b.format), mono(12.0), if mark.is_some() { theme.muted } else { theme.text });
+        line(format!("\n{}", fmt_ns(packet.t1 - packet.t0)), mono(11.5), theme.faint);
+        job.wrap.max_width = 420.0;
+        let g = pp.layout_job(job);
+        let size = g.size() + vec2(18.0, 12.0);
+        let below = at.y + 20.0 + size.y < plot.bottom();
+        let y = if below { at.y + 20.0 } else { at.y - 14.0 - size.y };
+        let r = Rect::from_min_size(pos2((at.x + 12.0).min(plot.right() - size.x - 6.0).max(plot.left() + 4.0), y), size);
+        pp.rect(r, 6.0, theme.panel, Stroke::new(1.0, theme.line), egui::StrokeKind::Inside);
+        pp.galley(r.min + vec2(9.0, 6.0), g, theme.text);
+    }
+
     // --- Lane headers, over the traces
     let hp = ui.painter_at(Rect::from_min_max(pos2(full.left(), plot.top()), pos2(plot.left(), full.bottom())));
     hp.rect_filled(hp.clip_rect(), 0.0, theme.panel);
@@ -292,11 +365,22 @@ pub fn show(ui: &mut Ui, s: &Session, incidents: &[Incident], view: &mut View, t
         }
         hp.text(pos2(x, y), Align2::LEFT_CENTER, &l.name, sans(13.0), l.color);
         let clock = &s.sources[l.place.source].clock;
-        let d = clock.to_device(probe_time);
+        let d_time = clock.to_device(probe_time);
         let right = plot.left() - 10.0;
+        if let Some((b, row)) = l.bus {
+            let b = &d.buses[b];
+            let now = b
+                .at(row, d_time)
+                .and_then(|x| x.1)
+                .filter(|m| m.t1 > m.t0)
+                .and_then(|m| b.labels(m, b.format).into_iter().find(|t| t.len() < 9));
+            let (text, color) = now.map_or((b.format.name().to_owned(), theme.faint), |t| (t, theme.text));
+            hp.text(pos2(right, y), Align2::RIGHT_CENTER, text, mono(11.5), color);
+            continue;
+        }
         match &s.stream(l.place).data {
             StreamData::Adc(a) => {
-                let v = a.value_at(d).map_or("–".into(), |v| format!("{v:.3} {}", a.symbol));
+                let v = a.value_at(d_time).map_or("–".into(), |v| format!("{v:.3} {}", a.symbol));
                 hp.text(pos2(x, y + 19.0), Align2::LEFT_CENTER, v, mono_medium(14.0), theme.text);
                 if r.height() > 50.0 {
                     hp.text(pos2(right, r.top() + 9.0), Align2::RIGHT_CENTER, format!("{:.2}", range.1), mono(10.5), theme.faint);
@@ -304,7 +388,7 @@ pub fn show(ui: &mut Ui, s: &Session, incidents: &[Incident], view: &mut View, t
                 }
             }
             StreamData::Gpio(g) => {
-                let v = g.state_at(d).map_or("–", |s| if s >> l.place.line & 1 == 1 { "1" } else { "0" });
+                let v = g.state_at(d_time).map_or("–", |s| if s >> l.place.line & 1 == 1 { "1" } else { "0" });
                 hp.text(pos2(right, y), Align2::RIGHT_CENTER, v, mono_medium(13.0), theme.text);
             }
             StreamData::Uart(u) => {
@@ -524,11 +608,96 @@ fn digital(
     }
 }
 
-fn console(p: &egui::Painter, u: &UartStore, clock: &Clock, sc: Scale, r: Rect, theme: &Theme) {
+/// Boxes with the value of every byte, or one bar per transfer when they get too small.
+#[allow(clippy::too_many_arguments)]
+fn bus(p: &egui::Painter, d: &Decoder, row: usize, clock: &Clock, sc: Scale, r: Rect, color: Color32, theme: &Theme) {
+    let window = clock.to_device(sc.t(sc.x0))..clock.to_device(sc.t(sc.x1)) + 1;
+    let x = |t: Ns| sc.x(clock.to_session(t));
+    let band = r.y_range().shrink(3.0);
+    let mut i = d.first_after(window.start);
+    while let Some(k) = d.packet(i).filter(|k| k.t0 < window.end) {
+        let (x0, x1) = (x(k.t0), x(k.t1).max(x(k.t0) + 2.0));
+        let severity = d.severity(k);
+        let marks = d.marks(k, row);
+        // Boxes are worth drawing once a typical value can be read in them.
+        let readable = marks.iter().take(4).max_by_key(|m| m.t1 - m.t0).is_some_and(|m| {
+            let shortest = d.labels(m, d.format).iter().map(|t| t.chars().count()).min().unwrap_or(1);
+            x(m.t1) - x(m.t0) > shortest as f32 * 7.2 + 1.5
+        });
+        if severity == Severity::Error && i == d.len() {
+            // Hung: keep pointing at it for as long as it lasts.
+            let to = x(d.known_until()).min(sc.x1);
+            let from = x1.max(sc.x0);
+            p.hline(from..=to, r.center().y, Stroke::new(1.5, theme.error.gamma_multiply(0.6)));
+            let g = p.layout_no_wrap(format!("no stop for {}", fmt_ns(d.stalled().unwrap_or(0))), mono(11.5), theme.error);
+            let at = Rect::from_min_size(pos2(from + 14.0, r.center().y - g.size().y / 2.0), g.size());
+            if at.right() + 14.0 < to {
+                p.rect_filled(at.expand2(vec2(5.0, 1.0)), 3.0, theme.mask);
+                p.galley(at.min, g, theme.error);
+            }
+        }
+        if readable {
+            let from = marks.partition_point(|m| m.t1 < window.start);
+            for m in marks[from..].iter().take_while(|m| m.t0 < window.end) {
+                let (a, b) = (x(m.t0), x(m.t1));
+                let mid = r.center().y;
+                match m.kind {
+                    Kind::Start => {
+                        p.vline(a, band, Stroke::new(1.5, theme.ok));
+                        p.circle_filled(pos2(a, mid), 3.0, theme.ok);
+                        continue;
+                    }
+                    Kind::Stop => {
+                        p.vline(a, band, Stroke::new(1.5, theme.muted));
+                        p.rect_filled(Rect::from_center_size(pos2(a, mid), vec2(6.0, 6.0)), 1.0, theme.muted);
+                        continue;
+                    }
+                    _ => {}
+                }
+                let tone = match m.kind {
+                    Kind::Bad | Kind::Nack | Kind::Partial => theme.error,
+                    Kind::Break => theme.warning,
+                    Kind::Ack | Kind::Check => theme.faint,
+                    Kind::Address | Kind::Phy | Kind::Reg | Kind::Type => theme.gold,
+                    Kind::Read | Kind::Write => theme.ok,
+                    _ => color,
+                };
+                let cell = Rect::from_x_y_ranges(a + 0.75..=(b - 0.75).max(a + 1.5), band);
+                p.rect(cell, 4.0, tone.gamma_multiply(0.16), Stroke::new(1.0, tone.gamma_multiply(0.75)), egui::StrokeKind::Inside);
+                let shown = cell.intersect(p.clip_rect());
+                let fits = |t: &String| t.chars().count() as f32 * 7.2 + 1.5 <= shown.width();
+                if let Some(t) = d.labels(m, d.format).into_iter().find(fits) {
+                    let ink = if matches!(m.kind, Kind::Data) { theme.text } else { tone };
+                    p.text(shown.center(), Align2::CENTER_CENTER, t, mono(12.0), ink);
+                }
+            }
+            i += 1;
+            continue;
+        }
+        let next = d.packet(i + 1).map_or(f32::MAX, |n| x(n.t0));
+        let tone = if severity == Severity::Info { color } else { theme.severity(severity) };
+        let bar = Rect::from_x_y_ranges(x0..=x1, band);
+        p.rect_filled(bar, 2.0, tone.gamma_multiply(if severity == Severity::Info { 0.32 } else { 0.6 }));
+        let start = x0.max(sc.x0);
+        let room = next.min(sc.x1) - start - 10.0;
+        if room > 56.0 && !(severity == Severity::Error && i == d.len()) {
+            let text = if d.rows() == 2 { d.values(k, row, d.format) } else { d.describe(k, d.format) };
+            let clip = Rect::from_x_y_ranges(start..=start + room + 5.0, band).intersect(p.clip_rect());
+            let ink = if severity == Severity::Info { theme.text } else { tone };
+            p.with_clip_rect(clip).text(pos2(start + 5.0, r.center().y), Align2::LEFT_CENTER, text, mono(11.5), ink);
+        }
+        // Transfers that would land on the same two points are skipped.
+        i = if next - x0 < 2.0 { d.first_after(clock.to_device(sc.t(x0 + 2.0))).max(i + 1) } else { i + 1 };
+    }
+}
+
+fn console(p: &egui::Painter, u: &UartStore, clock: &Clock, sc: Scale, r: Rect, format: Format, theme: &Theme) {
     let window = clock.to_device(sc.t(sc.x0))..clock.to_device(sc.t(sc.x1)) + 1;
     let bar = Rect::from_x_y_ranges(r.x_range(), r.center().y - 10.0..=r.center().y + 10.0);
     let char_ns = 10e9 / u.baud.max(1) as f64;
-    if char_ns / sc.ns_per_pt > 8.5 {
+    // Numbers need more room than letters.
+    let room = [15.0, 22.0, 60.0, 8.5][format as usize];
+    if char_ns / sc.ns_per_pt > room {
         // Close enough to place every character at the time it was on the wire.
         let first = u.chunks.partition_point(|c| c.t1 < window.start);
         for c in u.chunks[first..].iter().take_while(|c| c.t0 < window.end) {
@@ -539,10 +708,12 @@ fn console(p: &egui::Painter, u: &UartStore, clock: &Clock, sc: Scale, r: Rect, 
                 if x1 < sc.x0 || x0 > sc.x1 {
                     continue;
                 }
-                let printable = (0x20..0x7F).contains(&b);
+                let printable = format != Format::Ascii || (0x20..0x7F).contains(&b);
                 let cell = Rect::from_x_y_ranges(x0 + 0.5..=x1 - 0.5, bar.y_range());
                 p.rect_filled(cell, 2.0, if printable { theme.raised } else { theme.grid });
-                let text = if printable {
+                let text = if format != Format::Ascii {
+                    format.value(b as u32, 8)
+                } else if printable {
                     (b as char).to_string()
                 } else if x1 - x0 > 17.0 {
                     format!("{b:02X}")
@@ -553,7 +724,13 @@ fn console(p: &egui::Painter, u: &UartStore, clock: &Clock, sc: Scale, r: Rect, 
                     cell.center(),
                     Align2::CENTER_CENTER,
                     text,
-                    mono(if printable { 13.0 } else { 10.0 }),
+                    mono(if format != Format::Ascii {
+                        11.5
+                    } else if printable {
+                        13.0
+                    } else {
+                        10.0
+                    }),
                     if printable { theme.text } else { theme.faint },
                 );
             }

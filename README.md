@@ -47,6 +47,9 @@ capture code as the firmware.
   when one follows another.
 - **Shares one clock.** Connect several probes and instruments at once. Clock
   drift is corrected continuously, and the app states the uncertainty that remains.
+- **Reads the buses.** I²C, SPI, UART and Ethernet PHY traffic is decoded live into
+  hex, decimal, binary or ASCII, with the settings found from the signals. See
+  [decoding](docs/decoding.md).
 - **Measures.** Cursors snap to edges. Double-click a pulse to get its width.
 - **Never hides a loss.** If a buffer overflows, the hole is hatched on every
   lane it touched, with its length and reason.
@@ -58,6 +61,8 @@ capture code as the firmware.
   at most a weak pull-down, and never drive a line.
 
 ![Hatched areas where the probe's buffer overflowed](docs/images/gaps.png)
+
+![A byte of an SPI flash ID read under the pointer, shown in every base](docs/images/decode.png)
 
 ### A serial console on its own
 
@@ -97,6 +102,7 @@ only those you trust.
 | `Space` | Live: scroll with the newest data, or pause |
 | `[` / `]` | Jump to the previous or next edge |
 | `Y` | Fit each rail to its lane |
+| `D` | Decode SPI, I²C, UART or Ethernet |
 | `Ctrl+K` | Find any command |
 
 On macOS, use `Cmd` instead of `Ctrl`.

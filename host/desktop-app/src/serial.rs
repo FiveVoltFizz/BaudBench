@@ -1,8 +1,8 @@
 //! The whole window as one serial console, for sessions that hold nothing else.
 //! Also the console controls the docked tab shares with it.
 
-use crate::start::BAUDS;
-use bbench_ingest::{Engine, Session, record::LinkState, session::StreamData, store::Severity};
+use crate::{decode, start::BAUDS};
+use bbench_ingest::{Engine, Session, decode::Decoders, record::LinkState, session::StreamData, store::Severity};
 use bbench_timeline::{
     Theme, View,
     console::{Console, TimeMode},
@@ -71,9 +71,18 @@ fn port_name(name: &str) -> &str {
     path.split('?').next().unwrap_or(path).rsplit('/').next().unwrap_or(path)
 }
 
-pub fn show(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View, console: &mut Console, input: &mut Input, theme: &Theme) {
+pub fn show(
+    ui: &mut Ui,
+    s: &Session,
+    d: &Decoders,
+    engine: Option<&Engine>,
+    view: &mut View,
+    console: &mut Console,
+    input: &mut Input,
+    theme: &Theme,
+) {
     let bar = |y| Frame::new().fill(theme.panel).inner_margin(Margin::symmetric(14, y));
-    Panel::top("serial-header").frame(bar(7)).show(ui, |ui| header(ui, s, engine, console, theme));
+    Panel::top("serial-header").frame(bar(7)).show(ui, |ui| header(ui, s, engine, view, console, theme));
 
     let uart = |i: usize| s.sources[i].streams.iter().find(|x| matches!(x.data, StreamData::Uart(_)));
     let target = engine.and_then(|e| (0..s.sources.len()).filter(|&i| s.sources[i].can_transmit()).find_map(|i| Some((e, i, uart(i)?.id))));
@@ -106,16 +115,16 @@ pub fn show(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View, 
     }
 
     egui::CentralPanel::default().frame(Frame::new().fill(theme.mask)).show(ui, |ui| {
-        if !console.show_full(ui, s, view, theme, engine.is_some()) {
+        if !console.show_full(ui, s, d, view, theme, engine.is_some()) {
             empty(ui, s, engine.is_some(), console, theme);
         }
     });
 }
 
-fn header(ui: &mut Ui, s: &Session, engine: Option<&Engine>, console: &mut Console, theme: &Theme) {
+fn header(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View, console: &mut Console, theme: &Theme) {
     ui.horizontal(|ui| {
         // The controls keep their place; the ports share what is left.
-        let ports = ui.available_width() - 520.0;
+        let ports = ui.available_width() - 620.0;
         let height = ui.spacing().interact_size.y;
         ui.allocate_ui_with_layout(vec2(ports, height), Layout::left_to_right(Align::Center), |ui| {
             ui.set_min_width(ports);
@@ -158,6 +167,7 @@ fn header(ui: &mut Ui, s: &Session, engine: Option<&Engine>, console: &mut Conso
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             time_box(ui, console, "From selected line");
             level_box(ui, console);
+            decode::serial_box(ui, view);
             filter_box(ui, console, 170.0);
         });
     });

@@ -9,9 +9,12 @@ use crate::{
 use bbench_ingest::{
     Ns, Session,
     analyze::{Kind, fmt_ns},
+    decode::{Decoder, Decoders, Format, Protocol},
     session::StreamData,
-    store::Severity,
+    store::{Line, Severity},
 };
+use std::collections::HashMap;
+
 use egui::{Align2, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -19,6 +22,11 @@ enum Item {
     Line {
         source: usize,
         stream: usize,
+        index: usize,
+    },
+    /// A decoded transfer, or a row of raw bytes from a serial port.
+    Packet {
+        decoder: usize,
         index: usize,
     },
     Finding(usize),
@@ -39,14 +47,36 @@ pub enum TimeMode {
     Cursor,
 }
 
+/// Everything that decides which rows there are, apart from the data.
+#[derive(Clone, PartialEq)]
+struct Query {
+    filter: String,
+    min_severity: Severity,
+    events: bool,
+    open: bool,
+    show: Show,
+    serial: Format,
+    decoders: Vec<(usize, u64, Format)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Show {
+    Serial,
+    SerialAndBuses,
+    Buses,
+}
+
 pub struct Console {
+    pub show: Show,
     pub filter: String,
     pub min_severity: Severity,
     pub events: bool,
     pub time: TimeMode,
     pub tail: bool,
     rows: Vec<(Ns, Item)>,
-    built: Option<(u64, String, Severity, bool, bool)>,
+    built: Option<(u64, u64, Query)>,
+    /// Matching packets per decoder and how many were tried, so each is read once.
+    hits: HashMap<usize, (usize, Vec<usize>)>,
     built_at: f64,
     /// Full view: text columns that fit, and the first visual row of each item.
     wrap: (usize, Vec<usize>),
@@ -58,6 +88,7 @@ pub struct Console {
 impl Default for Console {
     fn default() -> Self {
         Self {
+            show: Show::Serial,
             filter: String::new(),
             min_severity: Severity::Info,
             events: true,
@@ -65,6 +96,7 @@ impl Default for Console {
             tail: true,
             rows: vec![],
             built: None,
+            hits: HashMap::new(),
             built_at: 0.0,
             wrap: (0, vec![]),
             at_bottom: false,
@@ -87,19 +119,57 @@ impl Console {
     }
 
     /// Returns whether the rows changed. `open` adds unfinished lines.
-    fn rebuild(&mut self, s: &Session, now: f64, open: bool) -> bool {
-        let key = (s.revision, self.filter.clone(), self.min_severity, self.events, open);
-        let same_query = self.built.as_ref().is_some_and(|b| b.1 == key.1 && b.2 == key.2 && b.3 == key.3 && b.4 == key.4);
+    fn rebuild(&mut self, s: &Session, d: &Decoders, serial: Format, now: f64, open: bool) -> bool {
+        let query = Query {
+            filter: self.filter.clone(),
+            min_severity: self.min_severity,
+            events: self.events,
+            open,
+            show: self.show,
+            serial,
+            decoders: d.buses.iter().map(|b| (b.id, b.generation, b.format)).collect(),
+        };
+        let same_query = self.built.as_ref().is_some_and(|b| b.2 == query);
+        let current = self.built.as_ref().is_some_and(|b| (b.0, b.1) == (s.revision, d.revision));
         // Live data changes every frame; ten merges a second is plenty.
-        if self.built.as_ref() == Some(&key) || (same_query && now - self.built_at < 0.1) {
+        if same_query && (current || now - self.built_at < 0.1) {
             return false;
         }
+        if !same_query {
+            self.hits.clear();
+        }
         let needle = self.filter.trim().to_lowercase();
-        let hit = |text: &str, sev: Severity| sev >= self.min_severity && (needle.is_empty() || text.to_lowercase().contains(&needle));
+        let min = self.min_severity;
+        let hit = |text: &str, sev: Severity| sev >= min && (needle.is_empty() || text.to_lowercase().contains(&needle));
         self.rows.clear();
-        for (source, src) in s.sources.iter().enumerate() {
-            for (stream, st) in src.streams.iter().enumerate() {
-                let StreamData::Uart(u) = &st.data else { continue };
+        let mut packets = |b: &Decoder, f: Format| {
+            let clock = &s.sources[b.source].clock;
+            let (tried, found) = self.hits.entry(b.id).or_default();
+            let matches = |i: usize| {
+                b.packet(i).is_some_and(|p| b.severity(p) >= min && (needle.is_empty() || hit(&b.describe(p, f), Severity::Critical)))
+            };
+            found.extend((*tried..b.len()).filter(|i| matches(*i)));
+            *tried = b.len();
+            // One that is still arriving shows once it has stalled; bytes from a port show at once.
+            let last = Some(b.len()).filter(|i| (b.protocol() == Protocol::Port || b.stalled().is_some()) && matches(*i));
+            self.rows.extend(
+                found
+                    .iter()
+                    .copied()
+                    .chain(last)
+                    .filter_map(|index| Some((clock.to_session(b.packet(index)?.t0), Item::Packet { decoder: b.id, index }))),
+            );
+        };
+        if self.show != Show::Serial {
+            d.buses.iter().filter(|b| b.source < s.sources.len()).for_each(|b| packets(b, b.format));
+        }
+        let ports = s.sources.iter().enumerate().flat_map(|(i, x)| (0..x.streams.len()).map(move |j| (i, j)));
+        if self.show != Show::Buses && serial != Format::Ascii {
+            ports.filter_map(|(i, j)| d.port(i, j)).for_each(|b| packets(b, serial));
+        } else if self.show != Show::Buses {
+            for (source, stream) in ports {
+                let src = &s.sources[source];
+                let StreamData::Uart(u) = &src.streams[stream].data else { continue };
                 self.rows.extend(
                     u.lines
                         .iter()
@@ -112,7 +182,7 @@ impl Console {
                 }
             }
         }
-        if self.events {
+        if self.events && self.show != Show::Buses {
             let events = s
                 .analyzer
                 .findings
@@ -131,7 +201,7 @@ impl Console {
             let (x, y) = (&s.analyzer.findings[x], &s.analyzer.findings[y]);
             x.place.source != y.place.source && x.title == y.title && b.0 - a.0 <= s.mutual_error(x.place.source, y.place.source)
         });
-        (self.built, self.built_at) = (Some(key), now);
+        (self.built, self.built_at) = (Some((s.revision, d.revision, query)), now);
         true
     }
 
@@ -144,11 +214,17 @@ impl Console {
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, s: &Session, view: &mut View, theme: &Theme) {
-        self.rebuild(s, ui.input(|i| i.time), false);
+    pub fn show(&mut self, ui: &mut Ui, s: &Session, d: &Decoders, view: &mut View, theme: &Theme) {
+        self.rebuild(s, d, view.serial, ui.input(|i| i.time), false);
         if self.rows.is_empty() {
-            let text = if s.sources.is_empty() || self.built.as_ref().is_some_and(|b| b.1.is_empty() && b.2 == Severity::Info) {
-                "Nothing on the consoles yet"
+            let text = if s.sources.is_empty()
+                || self.built.as_ref().is_some_and(|b| b.2.filter.is_empty() && b.2.min_severity == Severity::Info)
+            {
+                match self.show {
+                    Show::Buses if d.buses.is_empty() => "No bus is being decoded. Add one in the Decode tab.",
+                    Show::Buses => "Nothing on the buses yet",
+                    _ => "Nothing on the consoles yet",
+                }
             } else {
                 "No line matches this filter"
             };
@@ -219,29 +295,51 @@ impl Console {
                         let title = p.text(pos2(text_x, y), Align2::LEFT_CENTER, &f.title, sans(13.0), color);
                         p.text(pos2(title.right() + 12.0, y), Align2::LEFT_CENTER, &f.detail, sans(12.0), theme.muted);
                     }
+                    Item::Packet { decoder, index } => {
+                        let Some((b, k)) = d.get(decoder).and_then(|b| Some((b, b.packet(index)?))) else { continue };
+                        let port = b.protocol() == Protocol::Port;
+                        let name = if port { &s.sources[b.source].streams[b.stream].name } else { b.protocol().name() };
+                        let tag = if port { theme.muted } else { theme.probe(b.source) };
+                        p.with_clip_rect(Rect::from_x_y_ranges(x..=text_x - 8.0, r.y_range())).text(
+                            pos2(x, y),
+                            Align2::LEFT_CENTER,
+                            name,
+                            sans(12.0),
+                            tag,
+                        );
+                        let color = match b.severity(k) {
+                            Severity::Info => theme.text,
+                            bad => theme.severity(bad),
+                        };
+                        let text = b.describe(k, if port { view.serial } else { b.format });
+                        p.text(pos2(text_x, y), Align2::LEFT_CENTER, text, mono(12.5), color);
+                        if resp.double_clicked() {
+                            // Close enough to read the bytes on the timeline.
+                            let clock = &s.sources[b.source].clock;
+                            let (a, z) = (clock.to_session(k.t0) as f64, clock.to_session(k.t1) as f64);
+                            let pad = ((z - a) * 0.08).max(1_000.0);
+                            view.go(a - pad, z + pad);
+                            view.show_lane = (!port).then(|| crate::timeline::bus_place(b, 0));
+                        }
+                    }
                     Item::Open { .. } => {}
                     Item::Marker(m) => {
                         p.text(pos2(x, y), Align2::LEFT_CENTER, "marker", sans(12.0), theme.ok);
                         p.text(pos2(text_x, y), Align2::LEFT_CENTER, &s.markers[m].text, sans(13.0), theme.ok);
                     }
                 }
-                if resp.clicked() {
+                if resp.clicked() && !resp.double_clicked() {
                     view.cursors[0] = Some(t);
                     view.show_time(t);
                 }
-                let copy = |ui: &Ui| {
-                    if let Item::Line { source, stream, index } = item
-                        && let StreamData::Uart(u) = &s.sources[source].streams[stream].data
-                    {
-                        ui.copy_text(u.lines[index].text.clone());
-                    }
-                };
-                resp.context_menu(|ui| {
-                    if ui.button("Copy line").clicked() {
-                        copy(ui);
-                        ui.close();
-                    }
-                });
+                if matches!(item, Item::Line { .. } | Item::Packet { .. }) {
+                    resp.context_menu(|ui| {
+                        if ui.button("Copy line").clicked() {
+                            ui.copy_text(line_of(s, d, item, view.serial).map_or(String::new(), |l| l.text));
+                            ui.close();
+                        }
+                    });
+                }
             }
         });
     }
@@ -249,8 +347,8 @@ impl Console {
     /// The console as the whole view: long lines wrap, unfinished ones show, and the
     /// newest line stays in sight until the user scrolls away from it.
     /// Returns false, drawing nothing, when there are no rows.
-    pub fn show_full(&mut self, ui: &mut Ui, s: &Session, view: &mut View, theme: &Theme, live: bool) -> bool {
-        let rebuilt = self.rebuild(s, ui.input(|i| i.time), true);
+    pub fn show_full(&mut self, ui: &mut Ui, s: &Session, d: &Decoders, view: &mut View, theme: &Theme, live: bool) -> bool {
+        let rebuilt = self.rebuild(s, d, view.serial, ui.input(|i| i.time), true);
         if self.rows.is_empty() {
             return false;
         }
@@ -267,15 +365,13 @@ impl Console {
             for (_, item) in &self.rows {
                 starts.push(at);
                 at += match *item {
+                    // A row of bytes has a known longest length.
+                    Item::Packet { .. } if columns >= [66, 82, 162, 66][view.serial as usize] => 1,
                     Item::Line { source, stream, index } => match &s.sources[source].streams[stream].data {
                         StreamData::Uart(u) => u.lines.get(index).map_or(1, |l| wrapped_rows(&l.text, columns)),
                         _ => 1,
                     },
-                    Item::Open { source, stream } => match &s.sources[source].streams[stream].data {
-                        StreamData::Uart(u) => u.open_line().map_or(1, |l| wrapped_rows(&l.text, columns)),
-                        _ => 1,
-                    },
-                    _ => 1,
+                    _ => line_of(s, d, *item, view.serial).map_or(1, |l| wrapped_rows(&l.text, columns)),
                 };
             }
             starts.push(at);
@@ -313,17 +409,7 @@ impl Console {
                 );
                 let resp = ui.interact(r, ui.scope_id().with(("row", i)), Sense::click());
                 let p = ui.painter_at(r);
-                let line = match item {
-                    Item::Line { source, stream, index } => match &s.sources[source].streams[stream].data {
-                        StreamData::Uart(u) => u.lines.get(index).cloned(),
-                        _ => None,
-                    },
-                    Item::Open { source, stream } => match &s.sources[source].streams[stream].data {
-                        StreamData::Uart(u) => u.open_line(),
-                        _ => None,
-                    },
-                    _ => None,
-                };
+                let line = line_of(s, d, item, view.serial);
                 let severity = line.as_ref().map_or(Severity::Info, |l| l.severity);
                 let selected = view.cursors[0] == Some(t);
                 if severity > Severity::Info {
@@ -342,7 +428,12 @@ impl Console {
                 let when_color = if selected { theme.gold } else { theme.faint };
                 p.text(pos2(r.left() + gutter - 14.0, y), Align2::RIGHT_CENTER, self.when(i, view, 1e6), mono(12.0), when_color);
                 let x = r.left() + text_x;
-                if let (true, Item::Line { source, stream, .. } | Item::Open { source, stream }) = (tags, item) {
+                let port = match item {
+                    Item::Line { source, stream, .. } | Item::Open { source, stream } => Some((source, stream)),
+                    Item::Packet { decoder, .. } => d.get(decoder).map(|b| (b.source, b.stream)),
+                    _ => None,
+                };
+                if let (true, Some((source, stream))) = (tags, port) {
                     let src = &s.sources[source];
                     // Plain adapters all call their stream "console"; the port tells them apart.
                     let name = if src.streams.len() > 1 { &src.streams[stream].name } else { &src.name };
@@ -402,6 +493,25 @@ impl Console {
         }
         ui.painter().hline(area_rect.x_range(), area_rect.top(), egui::Stroke::new(1.0, theme.line));
         true
+    }
+}
+
+/// The text behind a row, for those that are one line of text.
+fn line_of(s: &Session, d: &Decoders, item: Item, serial: Format) -> Option<Line> {
+    let uart = |source: usize, stream: usize| match &s.sources[source].streams[stream].data {
+        StreamData::Uart(u) => Some(u),
+        _ => None,
+    };
+    match item {
+        Item::Line { source, stream, index } => uart(source, stream)?.lines.get(index).cloned(),
+        Item::Open { source, stream } => uart(source, stream)?.open_line(),
+        Item::Packet { decoder, index } => {
+            let b = d.get(decoder)?;
+            let k = b.packet(index)?;
+            let f = if b.protocol() == Protocol::Port { serial } else { b.format };
+            Some(Line { t0: k.t0, t1: k.t1, text: b.describe(k, f), severity: b.severity(k) })
+        }
+        _ => None,
     }
 }
 
