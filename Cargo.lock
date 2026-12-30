@@ -202,7 +202,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -416,9 +416,10 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "baudbench"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-ingest",
+ "bbench-protocol",
  "bbench-timeline",
  "eframe",
  "egui-phosphor",
@@ -429,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-adc"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless",
@@ -437,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-gpio"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless",
@@ -445,14 +446,14 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-proto"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-protocol",
 ]
 
 [[package]]
 name = "bbench-core-uart"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless",
@@ -460,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-ingest"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-adc",
  "bbench-core-gpio",
@@ -473,6 +474,7 @@ dependencies = [
  "embedded-io-async 0.7.0",
  "futures-lite",
  "libloading 0.9.1",
+ "rpassword",
  "serde",
  "serde_json",
  "serialport",
@@ -480,7 +482,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-net-tcp"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-proto",
  "embassy-futures",
@@ -491,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-net-usb"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-proto",
  "embassy-futures",
@@ -501,7 +503,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-probe-digilent"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-protocol",
  "libloading 0.9.1",
@@ -509,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-probe-sigrok"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-gpio",
  "bbench-core-proto",
@@ -517,14 +519,14 @@ dependencies = [
 
 [[package]]
 name = "bbench-protocol"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "bbench-timeline"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-ingest",
  "bbench-protocol",
@@ -1304,7 +1306,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2715,7 +2717,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3153,6 +3155,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpassword"
+version = "7.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa2c5d9304b618df61ff17f3d3485c6e1854a3d94902a49abbb8d43dfbe0464"
+dependencies = [
+ "libc",
+ "rtoolbox",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rtoolbox"
+version = "0.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6fb768b4677f3225ac2d5817e9402bcac0e377ddb2c709013ff1e9728aa46c03"
+dependencies = [
+ "libc",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3196,7 +3219,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3558,7 +3581,7 @@ dependencies = [
  "getrandom",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4312,7 +4335,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -16,14 +16,15 @@ bbench-core-proto.workspace = true
 bbench-core-uart.workspace = true
 bbench-core-gpio.workspace = true
 bbench-core-adc.workspace = true
+bbench-net-tcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 crossbeam-channel.workspace = true
 libloading.workspace = true
+rpassword = "7"
 serialport = { version = "4.8", default-features = false }
 
 [dev-dependencies]
-bbench-net-tcp.workspace = true
 embedded-io-async = "0.7"
 embedded-hal-async = "1"
 futures-lite = "2"

@@ -42,3 +42,14 @@ fn raw_samples_become_timed_edges() {
     assert_eq!(edges, [(100, 0b10), (150, 0)]);
     assert!(!out.status.success(), "a finished stream is reported, not mistaken for silence");
 }
+
+#[test]
+fn scanning_lists_real_devices() {
+    let fake = std::env::temp_dir().join(format!("bbench-sigrok-scan-{}", std::process::id()));
+    let answer = "The following devices were found:\ndemo - Demo device with 13 channels: D0\nfx2lafw:conn=1.5 - sigrok FX2 \"8ch\" with 8 channels: D0 D1";
+    std::fs::write(&fake, format!("#!/bin/sh\ncat <<'END'\n{answer}\nEND\n")).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_bbench-probe-sigrok")).arg("--scan").env("SIGROK_CLI", &fake).output().unwrap();
+    std::fs::remove_file(fake).unwrap();
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "{\"target\":\"fx2lafw:conn=1.5\",\"label\":\"sigrok FX2 \\\"8ch\\\"\"}\n");
+}

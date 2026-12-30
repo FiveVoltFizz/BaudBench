@@ -123,6 +123,16 @@ impl Engine {
         data.chunks(MAX_PAYLOAD).for_each(|d| self.command(source, FrameType::UartWrite, channel, d));
     }
 
+    /// Tell a probe on a cable which Wi-Fi network to join. Neither field is recorded.
+    pub fn set_network(&self, source: usize, ssid: &str, password: &str) -> Result<(), &'static str> {
+        let c = NetConfig { ssid, password };
+        c.check()?;
+        let mut buf = [0; NetConfig::MAX_LEN];
+        let n = c.write(&mut buf).ok_or("these settings do not fit")?;
+        self.command(source, FrameType::NetConfig, 0, &buf[..n]);
+        Ok(())
+    }
+
     /// Save everything since the session began. The extension picks the format.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let (ack, done) = bounded(1);

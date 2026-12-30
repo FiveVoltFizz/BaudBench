@@ -3,9 +3,11 @@
 mod app;
 mod commands;
 mod panels;
+mod plugins;
 mod serial;
 mod shot;
 mod start;
+mod wifi;
 
 use eframe::egui;
 
@@ -13,11 +15,16 @@ const USAGE: &str = "\
 baudbench [recording.bbench | recording.jsonl | uri…] [options]
 
   uri            serial:///dev/cu.usbmodem1, tcp://host:7373, uart:///dev/ttyUSB0?baud=115200,
-                 sigrok://fx2lafw, digilent://0, sim://brownout-bootloop
+                 sim://brownout-bootloop, or a plugin's: sigrok://fx2lafw
   --light        start in the light theme
+  --version      print the version and exit
   --shot FILE    render one frame to a PNG and exit; see docs/development.md";
 
 fn main() -> eframe::Result {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("baudbench {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     let options = match shot::Options::parse(std::env::args().skip(1)) {
         Ok(o) => o,
         Err(e) => {

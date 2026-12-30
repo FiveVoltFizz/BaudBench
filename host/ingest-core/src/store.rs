@@ -203,6 +203,8 @@ impl Segment {
 
 pub struct AnalogStore {
     pub unit: Unit,
+    /// Printed after a value.
+    pub symbol: String,
     pub scale: f64,
     pub offset: f64,
     pub segments: Vec<Segment>,
@@ -210,8 +212,8 @@ pub struct AnalogStore {
 }
 
 impl AnalogStore {
-    pub fn new(unit: Unit, scale: f64, offset: f64) -> Self {
-        Self { unit, scale, offset, segments: vec![], samples: Pyramid::default() }
+    pub fn new(unit: Unit, symbol: &str, scale: f64, offset: f64) -> Self {
+        Self { unit, symbol: symbol.to_owned(), scale, offset, segments: vec![], samples: Pyramid::default() }
     }
     pub fn push(&mut self, t0: Ns, dt: f64, samples: impl Iterator<Item = u16>) {
         let first = self.samples.leaves().len();
@@ -312,7 +314,7 @@ e", 0,
 
     #[test]
     fn analog_blocks_join_and_split() {
-        let mut a = AnalogStore::new(Unit::Volt, 0.001, 0.0);
+        let mut a = AnalogStore::new(Unit::Volt, "V", 0.001, 0.0);
         a.push(0, 100.0, [1000u16; 10].into_iter());
         a.push(1001, 100.0, [2000u16; 10].into_iter());
         a.push(5000, 100.0, [3000u16; 10].into_iter());

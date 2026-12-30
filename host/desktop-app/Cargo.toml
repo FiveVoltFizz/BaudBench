@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 bbench-ingest.workspace = true
+bbench-protocol.workspace = true
 bbench-timeline.workspace = true
 eframe = "0.38"
 egui_dock = "0.23"

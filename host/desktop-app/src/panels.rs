@@ -11,6 +11,8 @@ use bbench_timeline::{Theme, View, theme::*, timeline, view::clock_text};
 use eframe::egui::{self, Align2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use egui_phosphor::regular as icon;
 
+use crate::wifi;
+
 pub fn quality_text(q: Quality) -> (String, &'static str) {
     match q {
         Quality::Synced { error_ns, skew_ppm } => (
@@ -27,7 +29,9 @@ pub fn quality_text(q: Quality) -> (String, &'static str) {
     }
 }
 
-pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View, theme: &Theme) {
+/// Returns the source whose network settings were asked for.
+pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View, theme: &Theme) -> Option<usize> {
+    let mut action = None;
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         for (si, src) in s.sources.iter().enumerate() {
             ui.push_id(si, |ui| {
@@ -75,7 +79,21 @@ pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View
                     };
                     row(ui, theme, "Link", &health);
                     if src.reboots > 0 {
-                        row(ui, theme, "Probe", &format!("rebooted ×{}", src.reboots));
+                        row(ui, theme, "Probe", &format!("rebooted ×{}", src.reboots)).on_hover_text(&src.note);
+                    }
+                    if !src.note.is_empty() && src.reboots == 0 {
+                        let color = if src.state == LinkState::Up { theme.warning } else { theme.muted };
+                        ui.horizontal(|ui| {
+                            ui.add_space(18.0);
+                            ui.add(egui::Label::new(RichText::new(&src.note).font(sans(12.0)).color(color)).wrap());
+                        });
+                    }
+                    if engine.is_some() && src.takes_network() && src.state == LinkState::Up {
+                        let text = src.net.map_or("asking…".into(), wifi::status);
+                        let r = row(ui, theme, "Wi-Fi", &text).interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if r.on_hover_text("Network settings").clicked() {
+                            action = Some(si);
+                        }
                     }
                 }
                 if let Some(e) = engine
@@ -109,6 +127,7 @@ pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View
             ui.add_space(14.0);
         }
     });
+    action
 }
 
 fn baud_menu(r: &egui::Response, e: &Engine, source: usize, channel: u8, now: u32) {

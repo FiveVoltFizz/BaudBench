@@ -2,25 +2,23 @@
 //!
 //! | URI | what |
 //! |---|---|
-//! | `serial:///dev/cu.usbmodem1`, `serial://COM5` | BaudBench probe on USB-CDC |
+//! | `serial:///dev/cu.usbmodem1`, `serial://COM5` | BaudBench probe on USB. Add `?baud=` for one behind a UART adapter |
 //! | `tcp://probe.local:7373`, `udp://192.168.1.9:7373` | BaudBench probe on the network |
 //! | `uart:///dev/ttyUSB0?baud=115200&name=console` | any plain USB-UART adapter, host timestamped |
-//! | `sigrok://fx2lafw?rate=1000000&channels=D0=SCL,D1=SDA` | logic analyzer through the sidecar process |
-//! | `digilent://0?rate=100000&ch1=VDD&ch2=VIO` | WaveForms device through the optional plugin |
-//! | `sim://brownout-bootloop` | virtual board running the real firmware cores |
+//! | `sim://brownout-bootloop` | virtual board running the real firmware cores. `?wifi` adds a pretend radio |
+//! | anything else, such as `sigrok://fx2lafw` | a [`plugin`](crate::plugin) |
+//!
+//! With `speaks=lines`, the first two take JSON [`lines`](crate::lines) instead of frames.
 
-use crate::sim::{Role, SimProbe};
-use bbench_protocol::{
-    plugin::{PLUGIN_ABI, PluginApi},
-    *,
+use crate::{
+    lines::Lines,
+    sim::{Role, SimProbe},
 };
+use bbench_protocol::*;
 use std::{
     collections::HashMap,
-    ffi::{CStr, CString, c_char, c_void},
     io::{self, Read, Write},
     net::{TcpStream, ToSocketAddrs, UdpSocket},
-    path::PathBuf,
-    process::{Child, ChildStdin, Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -31,7 +29,7 @@ pub trait Link: Send {
 }
 
 /// Long enough to idle cheaply, short enough that queued commands go out promptly.
-const POLL: Duration = Duration::from_millis(5);
+pub(crate) const POLL: Duration = Duration::from_millis(5);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Uri {
@@ -61,15 +59,21 @@ impl Uri {
 
 pub fn open(uri: &str, t0: Instant) -> io::Result<Box<dyn Link>> {
     let u = Uri::parse(uri)?;
+    let lines = match u.query.get("speaks").map(String::as_str) {
+        None | Some("frames") => false,
+        Some("lines") => true,
+        Some(s) => return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("speaks={s} is neither lines nor frames"))),
+    };
     Ok(match u.scheme.as_str() {
-        "serial" => Box::new(Serial(open_port(&u.target, 115_200)?)),
+        "serial" if lines => Box::new(Lines::new(Serial(open_port(&u.target, u.number("baud", 115_200)?)?), t0, true)),
+        "tcp" if lines => Box::new(Lines::new(Tcp::open(&u.target)?, t0, true)),
+        "udp" if lines => Box::new(Lines::new(Udp::open(&u.target)?, t0, true)),
+        "serial" => Box::new(Serial(open_port(&u.target, u.number("baud", 115_200)?)?)),
         "uart" => Box::new(PlainUart::open(&u, t0)?),
         "tcp" => Box::new(Tcp::open(&u.target)?),
         "udp" => Box::new(Udp::open(&u.target)?),
         "sim" => Box::new(Sim::open(&u, t0)?),
-        "sigrok" => Box::new(Sidecar::spawn(uri)?),
-        "digilent" => Box::new(Plugin::load("bbench_probe_digilent", uri)?),
-        s => return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("unknown scheme {s}://"))),
+        s => return crate::plugin::open(s, uri, t0),
     })
 }
 
@@ -93,8 +97,18 @@ pub fn serial_ports() -> Vec<(String, String)> {
 
 fn open_port(path: &str, baud: u32) -> io::Result<Box<dyn serialport::SerialPort>> {
     let mut p = serialport::new(path, baud).timeout(POLL).open().map_err(io::Error::from)?;
-    p.write_data_terminal_ready(true)?;
+    if !espressif(path) {
+        p.write_data_terminal_ready(true)?;
+    }
     Ok(p)
+}
+
+/// Espressif's built-in USB port reads DTR without RTS as "start the bootloader
+/// next time", so a probe that restarts to join a network would not come back.
+/// It needs neither line to talk.
+fn espressif(path: &str) -> bool {
+    let is = |p: &serialport::SerialPortInfo| matches!(&p.port_type, serialport::SerialPortType::UsbPort(u) if u.vid == 0x303A);
+    serialport::available_ports().is_ok_and(|v| v.iter().any(|p| p.port_name == path && is(p)))
 }
 
 fn quiet(r: io::Result<usize>) -> io::Result<usize> {
@@ -103,7 +117,7 @@ fn quiet(r: io::Result<usize>) -> io::Result<usize> {
         r => r,
     }
 }
-fn closed() -> io::Error {
+pub(crate) fn closed() -> io::Error {
     io::Error::new(io::ErrorKind::ConnectionAborted, "closed by the other side")
 }
 
@@ -184,7 +198,7 @@ struct PlainUart {
 /// When a chunk that arrived at `now` started, and how long it took. Buffered text
 /// comes in faster than the wire carried it, and must not reach back past the chunk
 /// before it, or lines would sort out of order.
-fn chunk_time(now: u64, last: u64, bytes: usize, baud: u32) -> (u64, u64) {
+pub(crate) fn chunk_time(now: u64, last: u64, bytes: usize, baud: u32) -> (u64, u64) {
     let span = bytes as u64 * 10_000_000_000 / baud.max(1) as u64;
     let start = now.saturating_sub(span).max(last).min(now);
     (start, now - start)
@@ -277,7 +291,8 @@ struct Sim {
 impl Sim {
     fn open(u: &Uri, t0: Instant) -> io::Result<Self> {
         let role = if u.query.get("probe").is_some_and(|p| p == "logic") { Role::Logic } else { Role::Board };
-        let probe = SimProbe::new(&u.target, role, u.number("seed", 1)?, 3600.0)
+        let new = if u.query.contains_key("wifi") { SimProbe::networked } else { SimProbe::new };
+        let probe = new(&u.target, role, u.number("seed", 1)?, 3600.0)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no simulation called {:?}", u.target)))?;
         // Probes attached within the same few seconds watch the same board.
         let start = Duration::from_secs(t0.elapsed().as_secs() / 4 * 4);
@@ -308,129 +323,6 @@ impl Link for Sim {
         let t = self.board_time();
         self.probe.receive(b, t);
         Ok(())
-    }
-}
-
-/// Folders searched for sidecars and plugins: next to the executable, then `BBENCH_PLUGIN_DIR`.
-fn helper_path(file: &str) -> io::Result<PathBuf> {
-    let exe = std::env::current_exe()?;
-    let mut dirs: Vec<PathBuf> = std::env::var_os("BBENCH_PLUGIN_DIR").map(PathBuf::from).into_iter().collect();
-    dirs.extend(exe.ancestors().skip(1).take(2).map(PathBuf::from));
-    dirs.iter().map(|d| d.join(file)).find(|p| p.is_file()).ok_or_else(|| {
-        io::Error::new(io::ErrorKind::NotFound, format!("{file} is not installed next to BaudBench or in BBENCH_PLUGIN_DIR"))
-    })
-}
-
-/// A probe implemented as a separate process speaking the wire protocol on stdio.
-/// A crash or a licence stays on its side of the pipe.
-struct Sidecar {
-    child: Child,
-    stdin: Option<ChildStdin>,
-    rx: crossbeam_channel::Receiver<Vec<u8>>,
-    held: Vec<u8>,
-}
-impl Sidecar {
-    fn spawn(uri: &str) -> io::Result<Self> {
-        let path = helper_path(&format!("bbench-probe-sigrok{}", std::env::consts::EXE_SUFFIX))?;
-        let mut child = Command::new(path).arg(uri).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?;
-        let mut stdout = child.stdout.take().unwrap();
-        let (tx, rx) = crossbeam_channel::bounded(1024);
-        std::thread::spawn(move || {
-            let mut buf = vec![0; 16 * 1024];
-            while let Ok(n) = stdout.read(&mut buf) {
-                if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
-                    break;
-                }
-            }
-        });
-        Ok(Self { stdin: child.stdin.take(), child, rx, held: vec![] })
-    }
-}
-impl Link for Sidecar {
-    fn recv(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.held.is_empty() {
-            match self.rx.recv_timeout(POLL) {
-                Ok(b) => self.held = b,
-                Err(crossbeam_channel::RecvTimeoutError::Timeout) => return Ok(0),
-                Err(_) => {
-                    let status = self.child.wait()?;
-                    return Err(io::Error::other(format!("sigrok sidecar stopped ({status}); its message is in the application log")));
-                }
-            }
-        }
-        let n = self.held.len().min(buf.len());
-        buf[..n].copy_from_slice(&self.held[..n]);
-        self.held.drain(..n);
-        Ok(n)
-    }
-    fn send(&mut self, b: &[u8]) -> io::Result<()> {
-        let s = self.stdin.as_mut().unwrap();
-        s.write_all(b)?;
-        s.flush()
-    }
-}
-impl Drop for Sidecar {
-    fn drop(&mut self) {
-        // End of input asks it to release the USB device; insist after a moment.
-        self.stdin = None;
-        for _ in 0..50 {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-struct Plugin {
-    api: &'static PluginApi,
-    handle: *mut c_void,
-}
-// SAFETY: the ABI requires handles to be usable from any one thread at a time.
-unsafe impl Send for Plugin {}
-
-impl Plugin {
-    fn load(stem: &str, uri: &str) -> io::Result<Self> {
-        let path = helper_path(&libloading::library_filename(stem).to_string_lossy())?;
-        // SAFETY: only files from our own install or an explicit user setting are loaded.
-        // The library is leaked, so the returned table lives for the rest of the process.
-        let api = unsafe {
-            let lib = Box::leak(Box::new(libloading::Library::new(&path).map_err(io::Error::other)?));
-            let f: libloading::Symbol<unsafe extern "C" fn() -> *const PluginApi> =
-                lib.get(b"bbench_plugin_v1").map_err(io::Error::other)?;
-            f().as_ref().filter(|a| a.abi == PLUGIN_ABI)
-        }
-        .ok_or_else(|| io::Error::other(format!("{} was built for another BaudBench version", path.display())))?;
-        let curi = CString::new(uri)?;
-        let mut err = [0 as c_char; 256];
-        // SAFETY: arguments follow the contract documented on `PluginApi`.
-        let handle = unsafe { (api.open)(curi.as_ptr(), err.as_mut_ptr(), err.len()) };
-        if handle.is_null() {
-            err[255] = 0;
-            // SAFETY: the buffer is terminated above.
-            let msg = unsafe { CStr::from_ptr(err.as_ptr()) }.to_string_lossy().into_owned();
-            return Err(io::Error::other(msg));
-        }
-        Ok(Self { api, handle })
-    }
-}
-impl Link for Plugin {
-    fn recv(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        // SAFETY: the handle is live until drop; the buffer is ours.
-        usize::try_from(unsafe { (self.api.read)(self.handle, buf.as_mut_ptr(), buf.len()) }).map_err(|_| closed())
-    }
-    fn send(&mut self, b: &[u8]) -> io::Result<()> {
-        // SAFETY: as above.
-        let n = unsafe { (self.api.write)(self.handle, b.as_ptr(), b.len()) };
-        if n < 0 { Err(closed()) } else { Ok(()) }
-    }
-}
-impl Drop for Plugin {
-    fn drop(&mut self) {
-        // SAFETY: called exactly once.
-        unsafe { (self.api.close)(self.handle) }
     }
 }
 

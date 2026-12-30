@@ -2,6 +2,7 @@ use crate::{
     commands::{self, Command, Palette},
     panels, serial, shot,
     start::{Choice, Connect, primary},
+    wifi::{self, Wifi},
 };
 use bbench_ingest::{
     Engine, Session,
@@ -32,6 +33,7 @@ enum Overlay {
     None,
     Connect,
     Palette(Palette),
+    Wifi(Wifi),
 }
 
 struct Loaded {
@@ -94,8 +96,9 @@ impl App {
             panels: false,
             dock: layout(1440.0),
             overlay: match options.open.as_deref() {
-                Some("connect") => Overlay::Connect,
+                Some(o) if o.split(':').next() == Some("connect") => Overlay::Connect,
                 Some("palette") => Overlay::Palette(Palette::default()),
+                Some("wifi") => Overlay::Wifi(Wifi::new(0)),
                 _ => Overlay::None,
             },
             connect: Connect::default(),
@@ -106,6 +109,10 @@ impl App {
             sized: false,
             options,
         };
+        if let Some(scheme) = app.options.open.as_deref().and_then(|o| o.strip_prefix("connect:")) {
+            app.connect.plugins.refresh();
+            app.connect.plugins.pick(scheme);
+        }
         for i in app.options.inputs.clone() {
             if i.contains("://") { app.attach(&i) } else { app.load(Path::new(&i)) }
         }
@@ -454,6 +461,8 @@ struct Tabs<'a> {
     input: &'a mut serial::Input,
     theme: &'a Theme,
     gpu: bool,
+    /// Source whose network settings to open.
+    action: Option<usize>,
 }
 
 impl Tabs<'_> {
@@ -465,7 +474,7 @@ impl Tabs<'_> {
                 serial::filter_box(ui, self.console, (room - 460.0).clamp(80.0, 210.0));
                 serial::level_box(ui, self.console);
                 serial::time_box(ui, self.console, "From cursor A");
-                ui.checkbox(&mut self.console.events, if room > 660.0 { "Show rail and logic events" } else { "Events" })
+                ui.checkbox(&mut self.console.events, if room > 740.0 { "Show rail and logic events" } else { "Events" })
                     .on_hover_text("Mix rail and logic events in with the console lines");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new(format!("{} rows", self.console.len())).color(t.faint));
@@ -522,7 +531,7 @@ impl egui_dock::TabViewer for Tabs<'_> {
             Tab::Timeline => timeline::show(ui, self.s, self.incidents, self.view, self.theme, self.gpu),
             Tab::Console => self.console_tab(ui),
             Tab::Probes => {
-                Frame::new().inner_margin(pad).show(ui, |ui| panels::probes(ui, self.s, self.engine, self.view, self.theme));
+                Frame::new().inner_margin(pad).show(ui, |ui| self.action = panels::probes(ui, self.s, self.engine, self.view, self.theme));
             }
             Tab::Incidents => {
                 Frame::new().inner_margin(pad).show(ui, |ui| panels::incidents(ui, self.s, self.incidents, self.view, self.theme));
@@ -570,7 +579,7 @@ impl eframe::App for App {
         Panel::top("toolbar").exact_size(46.0).frame(bar).show(ui, |ui| run = run.or(self.toolbar(ui)));
 
         let theme = self.theme.clone();
-        let mut attach = None;
+        let (mut attach, mut action) = (None, None);
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let s = shared.read().unwrap();
             if s.sources.is_empty() {
@@ -600,6 +609,7 @@ impl eframe::App for App {
                 input: &mut self.input,
                 theme: &theme,
                 gpu: self.gpu,
+                action: None,
             };
             DockArea::new(&mut self.dock)
                 .style(style)
@@ -607,14 +617,31 @@ impl eframe::App for App {
                 .show_leaf_close_all_buttons(false)
                 .show_leaf_collapse_buttons(false)
                 .show_inside(ui, &mut tabs);
+            action = tabs.action;
         });
+        if let Some(source) = action {
+            self.overlay = Overlay::Wifi(Wifi::new(source));
+        }
 
         match &mut self.overlay {
             Overlay::None => {}
             Overlay::Connect => {
                 if let Some(done) = self.connect.dialog(&ctx, &theme) {
                     self.overlay = Overlay::None;
+                    self.connect.plugins.close();
                     attach = done.or(attach);
+                }
+            }
+            Overlay::Wifi(w) => {
+                let s = shared.read().unwrap();
+                if let Some(e) = &self.engine
+                    && let Some(done) = w.show(&ctx, &theme, &s, e)
+                {
+                    if let wifi::Done::Switch(source, uri) = done {
+                        e.disconnect(source);
+                        attach = Some(uri);
+                    }
+                    self.overlay = Overlay::None;
                 }
             }
             Overlay::Palette(p) => {

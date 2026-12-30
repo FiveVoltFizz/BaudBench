@@ -15,7 +15,7 @@ and a network link.
 | `core-gpio` | `(time, port state)` for every change, or packed samples from DMA |
 | `core-adc` | Blocks of interleaved conversions and the time of the first |
 | `net-usb` | An `embassy-usb` driver |
-| `net-tcp` | Any `embedded-io-async` reader and writer: a socket, or a USB serial port |
+| `net-tcp` | Any `embedded-io-async` reader and writer: a socket, or a USB serial port. `serve_cable_first` shares the probe between both |
 
 They need no heap and no compare-and-swap, so Cortex-M0+ works.
 
@@ -23,6 +23,10 @@ They need no heap and no compare-and-swap, so Cortex-M0+ works.
 let bench = RefCell::new(Bench::new(info, (uarts, logic, rails)));
 bbench_net_usb::serve(&bench, tx, sender, receiver, Delay, now, |command| { /* set baud */ }).await
 ```
+
+A sensor that is not a voltage is an `AdcChannel::sensor`, with its own unit. For
+anything else, implement `CaptureCore` and add it to the tuple. If a few hundred
+readings per second are enough, [JSON lines](plugins.md#json-lines) need no port at all.
 
 ## Rules
 

@@ -1,0 +1,15 @@
+{
+  "api": 1,
+  "scheme": "digilent",
+  "name": "Digilent scope (WaveForms)",
+  "about": "Analog inputs of an Analog Discovery. Needs the WaveForms SDK.",
+  "library": "bbench_probe_digilent",
+  "speaks": "frames",
+  "target": { "label": "Device number", "default": "0" },
+  "options": [
+    { "key": "ch1", "label": "Net on channel 1", "default": "VDD" },
+    { "key": "ch2", "label": "Net on channel 2" },
+    { "key": "rate", "label": "Samples per second", "default": "100000" },
+    { "key": "range", "label": "Range in volts", "default": "5" }
+  ]
+}

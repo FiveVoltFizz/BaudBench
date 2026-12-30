@@ -99,6 +99,8 @@ fn describe(raw: &[u8]) -> Option<String> {
         Payload::Adc(a) => format!("{} samples", a.len()),
         Payload::Gap(g) => format!("lost {} reason {}", g.lost, g.reason),
         Payload::Hello(d) => format!("{} fw {}", d.device.name, d.device.firmware),
+        Payload::Log { text, .. } => format!("{text:?}"),
+        Payload::NetStatus(n) => format!("state {} {}:{}", n.state, std::net::Ipv4Addr::from(n.ip), n.port),
         _ => String::new(),
     };
     Some(format!("{} ch{} seq{} t{} {what}", h.frame_type()?.name(), h.channel, h.seq, h.ticks))

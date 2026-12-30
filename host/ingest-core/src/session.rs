@@ -73,6 +73,10 @@ pub struct Source {
     pub bad_frames: u64,
     pub lost_frames: u64,
     pub reboots: u32,
+    /// Last word from a probe that can join a network.
+    pub net: Option<proto::NetStatus>,
+    /// What the probe last said about itself.
+    pub note: String,
     pub last_rx: Ns,
     epoch: Option<Epoch>,
     last_seq: Option<u16>,
@@ -96,6 +100,8 @@ impl Source {
             bad_frames: 0,
             lost_frames: 0,
             reboots: 0,
+            net: None,
+            note: String::new(),
             last_rx: 0,
             epoch: None,
             last_seq: None,
@@ -105,6 +111,16 @@ impl Source {
     }
     pub fn can_transmit(&self) -> bool {
         self.flags & proto::device_flags::CAN_TX != 0
+    }
+
+    /// This link accepts Wi-Fi settings.
+    pub fn takes_network(&self) -> bool {
+        self.flags & proto::device_flags::CAN_NET != 0 && ["serial:", "sim:"].iter().any(|s| self.uri.starts_with(s))
+    }
+    /// Address to connect to over the network, once the probe is on one.
+    pub fn network_uri(&self) -> Option<String> {
+        let n = self.net.filter(|n| n.state == proto::net_state::ONLINE)?;
+        Some(format!("tcp://{}:{}", std::net::Ipv4Addr::from(n.ip), n.port))
     }
 
     fn hello(&mut self, h: &proto::Hello<'_>, ticks: u64, rx: Ns) {
@@ -118,6 +134,7 @@ impl Source {
                 ticks as Ns
             } else if self.epoch.is_some() {
                 self.reboots += 1;
+                self.net = None;
                 let b = self.clock.to_device(rx).max(self.last_dev + 1);
                 self.clock.restart(b);
                 b
@@ -146,8 +163,8 @@ impl Source {
                         (0..width).map(|i| r.str8().filter(|n| !n.is_empty()).map_or_else(|| format!("D{i}"), str::to_owned)).collect();
                     StreamData::Gpio(EdgeStore::new(names))
                 }
-                StreamDesc::Adc { unit, scale_nano, offset_micro, .. } => {
-                    StreamData::Adc(AnalogStore::new(unit, scale_nano as f64 * 1e-9, offset_micro as f64 * 1e-6))
+                StreamDesc::Adc { unit, scale_nano, offset_micro, symbol, .. } => {
+                    StreamData::Adc(AnalogStore::new(unit, symbol, scale_nano as f64 * 1e-9, offset_micro as f64 * 1e-6))
                 }
             };
             self.streams.push(Stream { id: s.id, name: s.name.to_owned(), data, gaps: vec![] });
@@ -293,6 +310,11 @@ impl Session {
             src.clock.on_exchange(s.host_token as Ns, epoch.ns(s.rx_ticks), t, rx);
         }
         src.clock.on_arrival(t, rx);
+        match payload {
+            Payload::NetStatus(n) => src.net = Some(n),
+            Payload::Log { text, .. } => src.note = text.to_owned(),
+            _ => {}
+        }
 
         let mut end = t;
         if let Some(i) = src.streams.iter().position(|s| s.id == h.channel) {

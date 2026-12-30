@@ -1,0 +1,14 @@
+{
+  "api": 1,
+  "scheme": "sigrok",
+  "name": "Logic analyzer (sigrok)",
+  "about": "fx2lafw and other USB analyzers. Needs sigrok-cli.",
+  "run": ["bbench-probe-sigrok"],
+  "speaks": "frames",
+  "scan": true,
+  "target": { "label": "Driver", "default": "fx2lafw" },
+  "options": [
+    { "key": "channels", "label": "Channels", "default": "D0=SCL,D1=SDA", "help": "Channels to record, with the name of the net each one is on" },
+    { "key": "rate", "label": "Samples per second", "default": "1000000" }
+  ]
+}

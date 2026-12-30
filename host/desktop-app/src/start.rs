@@ -8,7 +8,7 @@ use bbench_timeline::{Theme, theme::*};
 use eframe::egui::{self, Align2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use egui_phosphor::regular as icon;
 
-use crate::commands::Command;
+use crate::{commands::Command, plugins::Plugins};
 
 pub enum Choice {
     Run(Command),
@@ -23,10 +23,11 @@ pub struct Connect {
     ports: Vec<(String, String)>,
     listed: f64,
     baud: u32,
+    pub plugins: Plugins,
 }
 impl Default for Connect {
     fn default() -> Self {
-        Self { uri: String::new(), error: None, ports: vec![], listed: f64::MIN, baud: 115_200 }
+        Self { uri: String::new(), error: None, ports: vec![], listed: f64::MIN, baud: 115_200, plugins: Plugins::default() }
     }
 }
 
@@ -42,6 +43,7 @@ impl Connect {
         if now - self.listed > 1.5 {
             (self.ports, self.listed) = (serial_ports(), now);
             self.ports.sort_by_key(|p| built_in(&p.0));
+            self.plugins.refresh();
         }
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(1600));
     }
@@ -86,51 +88,18 @@ impl Connect {
         let modal =
             egui::Modal::new(egui::Id::unique("connect")).frame(egui::Frame::popup(&ctx.global_style()).inner_margin(20)).show(ctx, |ui| {
                 ui.set_width(520.0);
-                ui.horizontal(|ui| {
-                    ui.heading("Connect");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        egui::ComboBox::from_id_salt("baud").selected_text(format!("{} baud", self.baud)).show_ui(ui, |ui| {
-                            BAUDS.iter().for_each(|b| {
-                                ui.selectable_value(&mut self.baud, *b, b.to_string());
-                            });
-                        });
-                        ui.label(RichText::new("Console speed").color(theme.muted));
-                    });
-                });
-                ui.add_space(6.0);
-                egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                    if let Some(Choice::Connect(u)) = self.port_list(ui, theme) {
+                self.refresh(ui);
+                if self.plugins.is_open() {
+                    if ui.button(format!("{}  All connections", icon::ARROW_LEFT)).clicked() {
+                        self.plugins.close();
+                    }
+                    ui.add_space(8.0);
+                    if let Some(u) = self.plugins.form(ui, theme) {
                         out = Some(Some(u));
                     }
-                });
-                ui.add_space(6.0);
-                ui.separator();
-                ui.add_space(4.0);
-                ui.label(RichText::new("Or enter an address").color(theme.muted));
-                ui.horizontal(|ui| {
-                    let edit = egui::TextEdit::singleline(&mut self.uri)
-                        .font(mono(13.0))
-                        .hint_text("tcp://probe.local:7373")
-                        .desired_width(ui.available_width() - 90.0)
-                        .margin(vec2(8.0, 6.0));
-                    let r = ui.add(edit);
-                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if (primary(ui, theme, "Connect").clicked() || enter) && !self.uri.trim().is_empty() {
-                        out = Some(Some(self.uri.trim().to_owned()));
-                    }
-                });
-                ui.add_space(6.0);
-                ui.horizontal_wrapped(|ui| {
-                    for (label, uri) in [
-                        ("Network probe", "tcp://192.168.1.50:7373"),
-                        ("fx2lafw logic analyzer", "sigrok://fx2lafw?rate=1000000&channels=D0=SCL,D1=SDA"),
-                        ("Digilent scope", "digilent://0?rate=100000&ch1=VDD&ch2=VIO"),
-                    ] {
-                        if ui.button(RichText::new(label).size(12.0)).clicked() {
-                            self.uri = uri.into();
-                        }
-                    }
-                });
+                } else if let Some(u) = self.everything(ui, theme) {
+                    out = Some(Some(u));
+                }
                 if let Some(e) = &self.error {
                     ui.add_space(4.0);
                     ui.colored_label(theme.error, e);
@@ -139,6 +108,65 @@ impl Connect {
         if modal.should_close() {
             out = Some(None);
         }
+        out
+    }
+
+    /// Ports, other hardware, and an address for whatever is left.
+    fn everything(&mut self, ui: &mut Ui, theme: &Theme) -> Option<String> {
+        let mut out = None;
+        ui.horizontal(|ui| {
+            ui.heading("Connect");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                egui::ComboBox::from_id_salt("baud").selected_text(format!("{} baud", self.baud)).show_ui(ui, |ui| {
+                    BAUDS.iter().for_each(|b| {
+                        ui.selectable_value(&mut self.baud, *b, b.to_string());
+                    });
+                });
+                ui.label(RichText::new("Console speed").color(theme.muted));
+            });
+        });
+        ui.add_space(6.0);
+        let heading = |ui: &mut Ui, text: &str| {
+            ui.label(RichText::new(text).font(bold(14.0)));
+            ui.add_space(2.0);
+        };
+        egui::ScrollArea::vertical().max_height((ui.ctx().content_rect().height() - 330.0).clamp(160.0, 460.0)).show(ui, |ui| {
+            heading(ui, "Serial ports");
+            if let Some(Choice::Connect(u)) = self.port_list(ui, theme) {
+                out = Some(u);
+            }
+            ui.add_space(12.0);
+            heading(ui, "Instruments and plugins");
+            self.plugins.list(ui, theme);
+        });
+        ui.add_space(6.0);
+        ui.separator();
+        ui.add_space(4.0);
+        ui.label(RichText::new("Or enter an address").color(theme.muted));
+        ui.horizontal(|ui| {
+            let edit = egui::TextEdit::singleline(&mut self.uri)
+                .font(mono(13.0))
+                .hint_text("tcp://probe.local:7373")
+                .desired_width(ui.available_width() - 90.0)
+                .margin(vec2(8.0, 6.0));
+            let r = ui.add(edit);
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (primary(ui, theme, "Connect").clicked() || enter) && !self.uri.trim().is_empty() {
+                out = Some(self.uri.trim().to_owned());
+            }
+        });
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            let port = self.ports.first().filter(|p| !built_in(&p.0)).map_or("/dev/ttyUSB0", |p| &p.0);
+            for (label, uri) in [
+                ("Network probe", "tcp://192.168.1.50:7373".to_owned()),
+                ("Board that prints JSON lines", format!("serial://{port}?speaks=lines&baud={}", self.baud)),
+            ] {
+                if ui.button(RichText::new(label).size(12.0)).clicked() {
+                    self.uri = uri;
+                }
+            }
+        });
         out
     }
 

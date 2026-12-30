@@ -61,6 +61,21 @@ fn typed_payloads_round_trip() {
 }
 
 #[test]
+fn network_settings_are_checked_and_stay_out_of_logs() {
+    let vs = vectors();
+    let find = |n: &str| vs.iter().find(|v| v.name == n).map(|v| Frame { header: v.header, payload: &v.payload }.decode().unwrap());
+    let Some(Payload::NetStatus(s)) = find("net_status_online") else { panic!() };
+    assert_eq!((s.state, s.ip, s.port), (net_state::ONLINE, [192, 168, 1, 50], 7373));
+    let Some(Payload::NetConfig(c)) = find("net_config") else { panic!() };
+    assert_eq!((c.ssid, c.password), ("bench", "not-a-secret"));
+    assert!(!format!("{c:?}").contains("secret"));
+
+    let ok = |ssid: &str, password: &str| NetConfig { ssid, password }.write(&mut [0; NetConfig::MAX_LEN]).is_some();
+    assert!(ok("", "") && ok("open network", "") && ok(&"n".repeat(32), &"p".repeat(63)));
+    assert!(!ok("bench", "short") && !ok("bench", &"p".repeat(64)) && !ok(&"n".repeat(33), "") && !ok("", "password"));
+}
+
+#[test]
 fn resynchronises_after_corruption() {
     let v = &vectors()[3];
     let mut wire = [0u8; MAX_WIRE];

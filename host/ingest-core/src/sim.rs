@@ -6,8 +6,9 @@
 use crate::{Ns, record::Record};
 use bbench_core_adc::{AdcChannel, AdcCore, AdcProducer, AdcRing};
 use bbench_core_gpio::{EdgeProducer, EdgeRing, GpioCore};
-use bbench_core_proto::{Bench, CaptureCore, FrameSink, Full, TxBuffer, protocol::*};
+use bbench_core_proto::{Bench, CaptureCore, FrameSink, Full, HostCommand, TxBuffer, protocol::*};
 use bbench_core_uart::{UartCore, UartProducer, UartRing};
+use bbench_net_tcp::{DEFAULT_PORT, NetCore, NetState};
 
 const TICK_HZ: u32 = 1_000_000;
 const BAUD: u32 = 115_200;
@@ -315,6 +316,14 @@ pub struct SimProbe {
     rate: f64,
     ticks0: f64,
     rng: Rng,
+    net: Option<Network>,
+}
+
+/// A pretend radio. The addresses are reserved for documentation.
+struct Network {
+    state: &'static NetState,
+    /// When the current attempt ends, and how.
+    settles: Option<(Ns, u8)>,
 }
 
 fn leak<T>(v: T) -> &'static mut T {
@@ -324,6 +333,16 @@ fn leak<T>(v: T) -> &'static mut T {
 impl SimProbe {
     /// `len` bounds how much board activity is scripted, in seconds.
     pub fn new(scenario: &str, role: Role, seed: u64, len: f64) -> Option<Self> {
+        Self::build(scenario, role, seed, len, false)
+    }
+
+    /// Like `new`, for a probe that takes Wi-Fi settings. It joins any network
+    /// but one called "missing".
+    pub fn networked(scenario: &str, role: Role, seed: u64, len: f64) -> Option<Self> {
+        Self::build(scenario, role, seed, len, true)
+    }
+
+    fn build(scenario: &str, role: Role, seed: u64, len: f64, wifi: bool) -> Option<Self> {
         let mut board = Board::build(scenario, len)?;
         for r in &mut board.rails {
             // Overlapping ramps: keep the most recently added point at any time.
@@ -367,7 +386,13 @@ impl SimProbe {
                 ("Logic probe (RP2040)", *b"SIMLOGIC", -61.0, 911_000.0)
             }
         };
-        let info = DeviceInfo { flags: 0, tick_hz: TICK_HZ, boot_id: seed as u32 | 1, uid, name, firmware: env!("CARGO_PKG_VERSION") };
+        let net = wifi.then(|| {
+            let state: &'static NetState = leak(NetState::new());
+            cores.push(Box::new(NetCore::new(state, DEFAULT_PORT, TICK_HZ)));
+            Network { state, settles: None }
+        });
+        let flags = if wifi { device_flags::CAN_NET } else { 0 };
+        let info = DeviceInfo { flags, tick_hz: TICK_HZ, boot_id: seed as u32 | 1, uid, name, firmware: "simulated" };
         Some(Self {
             board,
             role,
@@ -383,6 +408,7 @@ impl SimProbe {
             rate: 1.0 + ppm * 1e-6,
             ticks0,
             rng: Rng(seed ^ role as u64),
+            net,
         })
     }
 
@@ -393,13 +419,26 @@ impl SimProbe {
     /// Bytes from the host that reach the probe at `at`.
     pub fn receive(&mut self, bytes: &[u8], at: Ns) {
         let now = self.ticks(at as f64 * 1e-9);
-        self.bench.on_rx(bytes, now, |_| {});
+        let net = &mut self.net;
+        self.bench.on_rx(bytes, now, |c| {
+            if let (HostCommand::JoinNetwork(c), Some(n)) = (c, net.as_mut()) {
+                let first = if c.ssid.is_empty() { net_state::OFF } else { net_state::JOINING };
+                n.state.set(first, [0; 4]);
+                let end = if c.ssid == "missing" { net_state::FAILED } else { net_state::ONLINE };
+                n.settles = (first == net_state::JOINING).then_some((at + 1_500_000_000, end));
+            }
+        });
     }
 
     /// Run the board and probe up to `to`; returns what the probe transmitted.
     pub fn advance(&mut self, to: Ns) -> Vec<u8> {
         let end = to as f64 * 1e-9;
         self.now = to;
+        if let Some(n) = &mut self.net
+            && let Some((_, end)) = n.settles.take_if(|s| s.0 <= to)
+        {
+            n.state.set(end, if end == net_state::ONLINE { [192, 0, 2, 10] } else { [0; 4] });
+        }
         while let Some((t, ch, b)) = self.chunks.get(self.at.0).filter(|c| c.0 <= end) {
             let ticks = self.ticks(*t);
             if let Some(p) = self.uart.get_mut(*ch) {

@@ -10,7 +10,7 @@ members = [
 exclude = ["fw/targets/esp32s3", "fw/targets/rp2040"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.0.1-alpha"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"

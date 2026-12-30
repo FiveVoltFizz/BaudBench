@@ -1,0 +1,11 @@
+{
+  "api": 1,
+  "scheme": "template",
+  "name": "My instrument",
+  "about": "Made-up readings. Replace them with your hardware.",
+  "run": ["python3", "probe.py"],
+  "target": { "label": "Device", "default": "demo" },
+  "options": [
+    { "key": "rate", "label": "Readings per second", "default": "20" }
+  ]
+}

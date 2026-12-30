@@ -5,6 +5,8 @@ You can work on one side without the other.
 - **Firmware, no UI:** port a chip by adding a crate in `fw/targets/`. The
   [porting guide](docs/porting.md) lists what it has to supply. Check it with
   `bbench capture 5 out.bbench serial://<port>` and `bbench report out.bbench`.
+- **An instrument, no Rust:** write a [plugin](docs/plugins.md) in any language and check
+  it with `bbench check`. Useful ones are welcome in `plugins/`.
 - **UI, no hardware:** open anything in `fixtures/`, or a simulated board such as
   `sim://i2c-stuck-bus`. `--shot` renders a screenshot for your pull request; see
   [development](docs/development.md).

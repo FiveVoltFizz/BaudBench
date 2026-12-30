@@ -153,3 +153,30 @@ fn live_engine_saves_what_it_showed() {
     };
     assert!(lines(&saved) > 5);
 }
+
+#[test]
+fn a_probe_on_a_cable_joins_a_network() {
+    use bbench_protocol::net_state;
+    let mut e = bbench_ingest::Engine::new().unwrap();
+    let src = e.connect("sim://healthy-boot?wifi").unwrap();
+    let until = |what: &str, ok: &dyn Fn(&bbench_ingest::session::Source) -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !e.session.read().unwrap().sources.get(src).is_some_and(ok) {
+            assert!(std::time::Instant::now() < end, "timed out waiting for {what}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    until("HELLO", &|s| s.takes_network() && s.net.is_some_and(|n| n.state == net_state::OFF));
+    assert!(e.set_network(src, "bench", "short").is_err());
+    e.set_network(src, "missing", "").unwrap();
+    until("the failure", &|s| s.net.is_some_and(|n| n.state == net_state::FAILED) && s.network_uri().is_none());
+    e.set_network(src, "bench", "not-a-secret").unwrap();
+    until("the address", &|s| s.network_uri().as_deref() == Some("tcp://192.0.2.10:7373"));
+
+    // Recordings get shared, so neither the name nor the password may end up in one.
+    let out = std::env::temp_dir().join(format!("bbench-net-{}.bbench", std::process::id()));
+    e.save(&out).unwrap();
+    let raw = std::fs::read(&out).unwrap();
+    std::fs::remove_file(&out).unwrap();
+    assert!(![&b"not-a-secret"[..], b"missing"].iter().any(|s| raw.windows(s.len()).any(|w| w == *s)));
+}

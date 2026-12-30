@@ -296,7 +296,7 @@ pub fn show(ui: &mut Ui, s: &Session, incidents: &[Incident], view: &mut View, t
         let right = plot.left() - 10.0;
         match &s.stream(l.place).data {
             StreamData::Adc(a) => {
-                let v = a.value_at(d).map_or("–".into(), |v| format!("{v:.3} {}", a.unit.symbol()));
+                let v = a.value_at(d).map_or("–".into(), |v| format!("{v:.3} {}", a.symbol));
                 hp.text(pos2(x, y + 19.0), Align2::LEFT_CENTER, v, mono_medium(14.0), theme.text);
                 if r.height() > 50.0 {
                     hp.text(pos2(right, r.top() + 9.0), Align2::RIGHT_CENTER, format!("{:.2}", range.1), mono(10.5), theme.faint);

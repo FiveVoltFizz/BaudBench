@@ -9,6 +9,9 @@ pub const NAME: &str = "ESP32-S3 probe";
 /// UART receivers: GPIO17 (UART1) and GPIO18 (UART2). Nothing here transmits.
 pub const UART_NAMES: [&str; 2] = ["uart1", "uart2"];
 pub const BAUD: u32 = 115_200;
+/// Speed towards the host, with the `uart-link` feature.
+#[cfg(feature = "uart-link")]
+pub const LINK_BAUD: u32 = 921_600;
 
 /// Logic inputs GPIO6 to GPIO13, lowest pin first. 3.3 V only.
 pub const LINES: &[&str] = &["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7"];

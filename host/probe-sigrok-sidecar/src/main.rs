@@ -52,21 +52,44 @@ fn parse(uri: &str) -> Result<Config, String> {
 
 fn main() {
     let uri = std::env::args().nth(1).unwrap_or_default();
-    if let Err(e) = parse(&uri).and_then(|c| run(c).map_err(|e| e.to_string())) {
-        eprintln!("bbench-probe-sigrok: {e}");
+    let r = if uri == "--scan" { scan().map_err(|e| e.to_string()) } else { parse(&uri).and_then(|c| run(c).map_err(|e| e.to_string())) };
+    if let Err(e) = r {
+        eprintln!("{e}");
         std::process::exit(1);
     }
 }
 
+fn sigrok_cli() -> String {
+    std::env::var("SIGROK_CLI").unwrap_or_else(|_| "sigrok-cli".into())
+}
+fn missing(exe: &str, e: io::Error) -> io::Error {
+    io::Error::new(e.kind(), format!("could not start {exe}: {e}. Install sigrok-cli or set SIGROK_CLI"))
+}
+
+/// Each device is a line such as `fx2lafw:conn=1.5 - Saleae Logic with 8 channels: D0 D1`.
+fn scan() -> io::Result<()> {
+    let exe = sigrok_cli();
+    let out = Command::new(&exe).arg("--scan").stdin(Stdio::null()).stderr(Stdio::inherit()).output().map_err(|e| missing(&exe, e))?;
+    let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    for l in String::from_utf8_lossy(&out.stdout).lines() {
+        // The demo device invents its signals, which has no place in a search for hardware.
+        if let Some((target, label)) = l.split_once(" - ").filter(|d| d.0 != "demo") {
+            let label = label.split(" with ").next().unwrap_or(label);
+            println!("{{\"target\":{},\"label\":{}}}", quote(target.trim()), quote(label.trim()));
+        }
+    }
+    Ok(())
+}
+
 fn run(c: Config) -> io::Result<()> {
-    let exe = std::env::var("SIGROK_CLI").unwrap_or_else(|_| "sigrok-cli".into());
+    let exe = sigrok_cli();
     let list = c.channels.iter().map(|n| format!("D{n}")).collect::<Vec<_>>().join(",");
     let mut child = Command::new(&exe)
         .args(["-d", &c.driver, "-c", &format!("samplerate={}", c.rate), "-C", &list, "--continuous", "-O", "binary"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
-        .map_err(|e| io::Error::new(e.kind(), format!("could not start {exe}: {e}. Install sigrok-cli or set SIGROK_CLI")))?;
+        .map_err(|e| missing(&exe, e))?;
     let mut samples = child.stdout.take().unwrap();
 
     // Commands arrive on stdin; its end means the app is done with us.

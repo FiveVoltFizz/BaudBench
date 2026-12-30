@@ -43,7 +43,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "bbench-core-adc"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless 0.9.4",
@@ -51,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-gpio"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless 0.9.4",
@@ -59,14 +59,14 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-proto"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-protocol",
 ]
 
 [[package]]
 name = "bbench-core-uart"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless 0.9.4",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-fw-esp32s3"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-adc",
  "bbench-core-gpio",
@@ -89,16 +89,16 @@ dependencies = [
  "esp-alloc",
  "esp-bootloader-esp-idf",
  "esp-hal",
- "esp-println",
  "esp-radio",
  "esp-rtos",
+ "esp-storage",
  "nb 1.1.0",
  "static_cell",
 ]
 
 [[package]]
 name = "bbench-net-tcp"
-version = "0.1.0"
+version = "0.0.1-alpha"
 dependencies = [
  "bbench-core-proto",
  "embassy-futures",
@@ -108,7 +108,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-protocol"
-version = "0.1.0"
+version = "0.0.1-alpha"
 
 [[package]]
 name = "bitfield"
@@ -877,19 +877,6 @@ dependencies = [
  "esp-sync",
  "esp-wifi-sys-esp32s3",
  "esp32s3 0.37.0",
-]
-
-[[package]]
-name = "esp-println"
-version = "0.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebf772a41bc642b57399632aa06ab55391de35b2b8fcbb1b270d282fbd0fe5ff"
-dependencies = [
- "document-features",
- "esp-metadata-generated",
- "esp-sync",
- "log",
- "portable-atomic",
 ]
 
 [[package]]

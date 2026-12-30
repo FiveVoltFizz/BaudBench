@@ -14,9 +14,10 @@ A log tells you the board rebooted. It can't tell you that the 3.3 V rail dipped
 and draws it, so you know whether to look at a rail, a net or a line of firmware.
 
 > [!NOTE]
-> **Early days.** The app runs on macOS, with simulated boards and recordings.
-> Nothing has been verified on real hardware yet, and Windows and Linux are
-> untested. See [what works today](#what-works-today).
+> **Version 0.0.1-alpha.** The app runs on macOS, with simulated boards and
+> recordings. Nothing has been verified on real hardware yet, and Windows and Linux
+> are untested. Addresses, file formats and the plugin interface may still change.
+> See [what works today](#what-works-today).
 
 ## Try it in a minute, no hardware needed
 
@@ -45,6 +46,8 @@ capture code as the firmware.
   lane it touched, with its length and reason.
 - **Keeps everything.** Sessions are written to disk while they run, in a format
   that survives a crash and converts to plain JSON lines.
+- **Takes any hardware.** Add an instrument or a board of your own with a short
+  script, without rebuilding the app. See [below](#add-your-own-hardware).
 - **Stays off your board.** Probe firmware only listens: capture pins are inputs with
   at most a weak pull-down, and never drive a line.
 
@@ -57,6 +60,26 @@ tinted warnings and errors, and an input line. Press `T` to bring in the timelin
 and panels.
 
 ![The serial console view showing a simulated ESP32-S3 boot log](docs/images/serial.png)
+
+### Add your own hardware
+
+A plugin is a folder with a `plugin.json` and a program in any language that prints
+one JSON object per line. The app builds its setup form and puts its readings on the
+same timeline as everything else, in their own unit.
+
+![A plugin's fan speed in rpm, alarm lines and events on the timeline, next to a simulated board](docs/images/plugin.png)
+
+This creates one that works, for you to edit:
+
+```bash
+cargo run -p bbench-ingest --bin bbench -- plugin new my-sensor
+```
+
+A microcontroller doesn't even need a plugin: it can print the same lines over
+serial or TCP, as this [Arduino sketch](plugins/arduino/telemetry/telemetry.ino)
+does. The [guide](docs/plugins.md) covers both, and `bbench check` tells you what is
+wrong with a source you are writing. Plugins run with your permissions, so install
+only those you trust.
 
 ### Shortcuts
 
@@ -78,8 +101,10 @@ On macOS, use `Cmd` instead of `Ctrl`.
 |---|---|---|
 | Any USB-UART adapter | Console text, timed by the computer | Not yet run on hardware |
 | RP2040 / RP2350 board over USB | 2 UARTs, 8 lines at 1 MS/s, 4 rails at 5 kS/s | Builds, not yet run on hardware |
-| ESP32-S3 board over USB or Wi-Fi | 2 UARTs, 8 lines on a dedicated core, 4 rails at 2 kS/s | Type-checked only |
+| ESP32-S3 board over USB or Wi-Fi | 2 UARTs, 8 lines on a dedicated core, 4 rails at 2 kS/s | Builds, not yet run on hardware |
 | fx2lafw logic analyzer, via `sigrok-cli` | Up to 16 lines | Tested against a stand-in for `sigrok-cli` |
+| Rigol oscilloscope over the network, via a [plugin](plugins/scpi-scope) | What is on its screen, up to 4 channels | Tested against a stand-in for the scope |
+| Your own hardware | Anything a script can read or a board can print | [How to add it](docs/plugins.md) |
 | Digilent WaveForms device | Analog inputs; digital inputs are not supported yet | Tested against a stand-in for the SDK |
 
 STM32 has a [porting guide](docs/porting.md#stm32) but no firmware yet.
@@ -108,7 +133,8 @@ elf2uf2-rs -d target/thumbv6m-none-eabi/release/bbench-fw-rp2040
 
 Pins and rail names are in [`board.rs`](fw/targets/rp2040/src/board.rs). They
 travel to the app with the data, so there is nothing to configure on the
-computer. The [setup guide](docs/setup.md) covers other boards, instruments,
+computer. An ESP32-S3 can also stream over Wi-Fi: click **Wi-Fi** in the Probes
+panel to tell it your network. The [setup guide](docs/setup.md) covers other boards, instruments,
 drivers and serial port permissions.
 
 ## Command line
@@ -119,8 +145,9 @@ drivers and serial port permissions.
 cargo run --release -p bbench-ingest --bin bbench -- report fixtures/brownout-bootloop.bbench
 ```
 
-It also has `capture` to record, `convert` to go to and from JSON lines, and
-`ports` to list serial ports.
+It also has `capture` to record, `convert` to go to and from JSON lines, `wifi` to
+put a probe on your network, `ports` to list serial ports, and `plugin` and `check`
+to add [your own hardware](docs/plugins.md).
 
 ## How it fits together
 
@@ -131,7 +158,7 @@ flowchart LR
     T --> L[Logic analyzer or scope]
     P -->|USB or TCP| I[Ingest engine]
     U --> I
-    L -->|adapters| I
+    L -->|plugins| I
     I --> D[Desktop app]
     I <--> R[(Recordings)]
 ```
@@ -144,7 +171,8 @@ the UI from recordings without any hardware.
 |---|---|
 | [`protocol/`](protocol) | Wire format, generated C header, golden test vectors |
 | [`fw/`](fw) | Capture cores, transports, and one crate per chip in `targets/` |
-| [`host/`](host) | Ingest engine and CLI, instrument adapters, timeline, desktop app |
+| [`host/`](host) | Ingest engine and CLI, built-in instrument plugins, timeline, desktop app |
+| [`plugins/`](plugins) | Example plugins to copy: a template, an oscilloscope, an Arduino sketch |
 | [`fixtures/`](fixtures) | Recordings with known faults, for tests and UI work |
 | [`docs/`](docs) | Guides, listed below |
 
@@ -152,6 +180,7 @@ the UI from recordings without any hardware.
 
 - [Setup](docs/setup.md): install, drivers, flashing and connection addresses
 - [Board safety](docs/board-safety.md): limits and protection, before you connect anything
+- [Add your own hardware](docs/plugins.md): plugins and JSON lines, in any language
 - [Wire format](docs/wire-spec.md): the protocol, byte by byte
 - [Porting](docs/porting.md): bring the firmware to another microcontroller
 - [Development](docs/development.md): how the code is laid out, fixtures and checks

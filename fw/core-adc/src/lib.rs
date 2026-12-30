@@ -61,6 +61,8 @@ pub struct AdcConsumer<'a, const N: usize> {
 pub struct AdcChannel {
     pub name: &'static str,
     pub unit: Unit,
+    /// Printed after a value when `unit` is `Other`, for example `rpm`.
+    pub symbol: &'static str,
     /// Nano-units per count, after the input divider.
     pub scale_nano: i32,
     pub offset_micro: i32,
@@ -70,7 +72,11 @@ impl AdcChannel {
     pub const fn divider(name: &'static str, vref_mv: u32, bits: u8, r_top: u32, r_bottom: u32) -> Self {
         let nv = vref_mv as u64 * 1_000_000 * (r_top as u64 + r_bottom as u64) / r_bottom as u64 / (1 << bits);
         assert!(nv <= i32::MAX as u64, "scale does not fit");
-        Self { name, unit: Unit::Volt, scale_nano: nv as i32, offset_micro: 0 }
+        Self { name, unit: Unit::Volt, symbol: "", scale_nano: nv as i32, offset_micro: 0 }
+    }
+    /// Any other sensor: `value = raw * scale_nano / 1e9 + offset_micro / 1e6`.
+    pub const fn sensor(name: &'static str, symbol: &'static str, scale_nano: i32, offset_micro: i32) -> Self {
+        Self { name, unit: Unit::Other, symbol, scale_nano, offset_micro }
     }
 }
 
@@ -99,7 +105,12 @@ impl<'a, const CH: usize, const N: usize> AdcCore<'a, CH, N> {
 impl<const CH: usize, const N: usize> CaptureCore for AdcCore<'_, CH, N> {
     fn describe(&self, m: &mut ManifestWriter<'_>) {
         for (i, c) in self.channels.iter().enumerate() {
-            m.adc(self.base + i as u8, c.name, c.unit, self.bits, c.scale_nano, c.offset_micro);
+            let id = self.base + i as u8;
+            if c.unit == Unit::Other {
+                m.adc_in(id, c.name, c.symbol, self.bits, c.scale_nano, c.offset_micro);
+            } else {
+                m.adc(id, c.name, c.unit, self.bits, c.scale_nano, c.offset_micro);
+            }
         }
     }
 

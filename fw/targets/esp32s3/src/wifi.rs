@@ -1,75 +1,59 @@
-//! Joins the network named at build time and serves one host at a time:
-//!
-//! BBENCH_WIFI_SSID=bench BBENCH_WIFI_PASSWORD=secret cargo run --release --features wifi
+//! Keeps the probe on its network. Settings arrive over USB, see `storage.rs`.
 
-use crate::capture::now;
-use bbench_core_proto::{Bench, CaptureCore, HostCommand, TxBuffer};
-use bbench_net_tcp::DEFAULT_PORT;
-use core::cell::RefCell;
+use bbench_core_proto::protocol::{NetConfig, net_state};
+use bbench_net_tcp::NetState;
 use embassy_futures::join::join3;
-use embassy_net::tcp::TcpSocket;
-use embassy_net::{Runner, StackResources};
-use embassy_time::{Delay, Duration, Timer};
+use embassy_net::{Runner, Stack, StackResources};
+use embassy_time::{Duration, Timer, with_timeout};
 use esp_hal::peripherals::WIFI;
 use esp_hal::rng::Rng;
-use esp_println::println;
 use esp_radio::wifi::sta::StationConfig;
 use esp_radio::wifi::{AuthenticationMethodConfig, Config, Interface, PowerSaveMode, WifiController};
+use static_cell::StaticCell;
 
-const SSID: &str = env!("BBENCH_WIFI_SSID", "set BBENCH_WIFI_SSID to build with the wifi feature");
-const PASSWORD: &str = env!("BBENCH_WIFI_PASSWORD", "set BBENCH_WIFI_PASSWORD to build with the wifi feature");
+/// Read by the core that reports to the host.
+pub static STATE: NetState = NetState::new();
 
-pub async fn serve<C: CaptureCore, const N: usize>(
-    wifi: WIFI<'static>,
-    bench: &RefCell<Bench<C>>,
-    tx: &mut TxBuffer<N>,
-    hw: impl Fn(HostCommand<'_>) + Copy,
-) {
-    let mut controller = WifiController::new(wifi, Default::default()).expect("radio starts");
-    let authentication = match PASSWORD {
+/// Join the network and run `hosts` with it, for good. Only returns if the radio
+/// does not take the settings.
+pub async fn run(wifi: WIFI<'static>, c: &NetConfig<'_>, hosts: impl AsyncFnOnce(Option<Stack<'static>>)) -> Option<()> {
+    let mut controller = WifiController::new(wifi, Default::default()).ok()?;
+    let authentication = match c.password {
         "" => AuthenticationMethodConfig::Open,
-        p => AuthenticationMethodConfig::Wpa2Personal(p.try_into().expect("password fits")),
+        p => AuthenticationMethodConfig::Wpa2Personal(p.try_into().ok()?),
     };
-    let station = StationConfig::default().with_ssid(SSID.try_into().expect("network name fits")).with_authentication(authentication);
-    controller.set_config(&Config::Station(station)).expect("network name and password are valid");
+    let station = StationConfig::default().with_ssid(c.ssid.try_into().ok()?).with_authentication(authentication);
+    controller.set_config(&Config::Station(station)).ok()?;
     // Power saving parks the radio for up to 100 ms at a time, which ruins clock sync.
     let _ = controller.set_power_saving(PowerSaveMode::None);
 
-    let mut resources = StackResources::<3>::new();
+    static RESOURCES: StaticCell<StackResources<3>> = StaticCell::new();
     let rng = Rng::new();
     let seed = (rng.random() as u64) << 32 | rng.random() as u64;
-    let (stack, mut runner): (_, Runner<'_, Interface>) =
-        embassy_net::new(Interface::station(), embassy_net::Config::dhcpv4(Default::default()), &mut resources, seed);
+    let (stack, mut runner): (_, Runner<'_, Interface>) = embassy_net::new(
+        Interface::station(),
+        embassy_net::Config::dhcpv4(Default::default()),
+        RESOURCES.init(StackResources::new()),
+        seed,
+    );
 
     let link = async {
+        STATE.set(net_state::JOINING, [0; 4]);
         loop {
-            if controller.connect_async().await.is_ok() {
+            // An access point that accepts us but hands out no address is a failure too.
+            let up =
+                controller.connect_async().await.is_ok() && with_timeout(Duration::from_secs(15), stack.wait_config_up()).await.is_ok();
+            if let (true, Some(a)) = (up, stack.config_v4()) {
+                STATE.set(net_state::ONLINE, a.address.address().octets());
                 let _ = controller.wait_for_disconnect_async().await;
+                STATE.set(net_state::JOINING, [0; 4]);
+            } else {
+                STATE.set(net_state::FAILED, [0; 4]);
+                let _ = controller.disconnect_async().await;
             }
-            Timer::after(Duration::from_secs(1)).await;
+            Timer::after(Duration::from_secs(2)).await;
         }
     };
-    let serve = async {
-        let (mut rx_buf, mut tx_buf) = ([0; 512], [0; 16 * 1024]);
-        loop {
-            stack.wait_config_up().await;
-            if let Some(c) = stack.config_v4() {
-                println!("connect to tcp://{}:{DEFAULT_PORT}", c.address.address());
-            }
-            let mut socket = TcpSocket::new(stack, &mut rx_buf, &mut tx_buf);
-            // Frees the slot when a host vanishes without closing.
-            socket.set_timeout(Some(Duration::from_secs(5)));
-            socket.set_nagle_enabled(false);
-            if socket.accept(DEFAULT_PORT).await.is_err() {
-                continue;
-            }
-            {
-                let (reader, writer) = socket.split();
-                bbench_net_tcp::serve(bench, tx, reader, writer, Delay, now, hw).await;
-            }
-            socket.abort();
-            let _ = socket.flush().await;
-        }
-    };
-    join3(runner.run(), link, serve).await;
+    join3(runner.run(), link, hosts(Some(stack))).await;
+    Some(())
 }

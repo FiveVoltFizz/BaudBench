@@ -23,6 +23,17 @@ pub mod device_flags {
     pub const HOST_CLOCK: u8 = 1;
     /// The probe can drive a UART TX pin. Off in stock builds.
     pub const CAN_TX: u8 = 2;
+    /// The probe can join a network, and takes `NetConfig` on this link.
+    pub const CAN_NET: u8 = 4;
+}
+/// `NetStatus::state`.
+pub mod net_state {
+    /// No network has been set up.
+    pub const OFF: u8 = 0;
+    pub const JOINING: u8 = 1;
+    pub const ONLINE: u8 = 2;
+    /// The last attempt failed. The probe keeps trying.
+    pub const FAILED: u8 = 3;
 }
 /// `Gap::reason`.
 pub mod gap_reason {
@@ -187,6 +198,8 @@ pub enum StreamDesc<'a> {
         bits: u8,
         scale_nano: i32,
         offset_micro: i32,
+        /// What to print after a value, for example `rpm`.
+        symbol: &'a str,
     },
 }
 
@@ -239,6 +252,15 @@ impl<'a> ManifestWriter<'a> {
             w.bytes(&offset_micro.to_le_bytes());
         });
     }
+    /// A quantity `Unit` does not name, such as `rpm` or `hPa`.
+    pub fn adc_in(&mut self, id: u8, name: &str, symbol: &str, bits: u8, scale_nano: i32, offset_micro: i32) {
+        self.record(id, StreamKind::Adc, name, |w| {
+            w.bytes(&[Unit::Other as u8, bits]);
+            w.bytes(&scale_nano.to_le_bytes());
+            w.bytes(&offset_micro.to_le_bytes());
+            w.str8(symbol);
+        });
+    }
     pub fn finish(self) -> Option<usize> {
         self.w.finish()
     }
@@ -287,7 +309,12 @@ impl<'a> Hello<'a> {
         let desc = match kind {
             1 => StreamDesc::Uart { baud: r.u32()? },
             2 => StreamDesc::Gpio { width: r.u8().filter(|w| (1..=32).contains(w))?, lines: r.0 },
-            3 => StreamDesc::Adc { unit: Unit::from_u8(r.u8()?), bits: r.u8()?, scale_nano: r.i32()?, offset_micro: r.i32()? },
+            3 => {
+                let unit = Unit::from_u8(r.u8()?);
+                let (bits, scale_nano, offset_micro) = (r.u8()?, r.i32()?, r.i32()?);
+                let symbol = r.str8().filter(|s| !s.is_empty()).unwrap_or(unit.symbol());
+                StreamDesc::Adc { unit, bits, scale_nano, offset_micro, symbol }
+            }
             _ => return None,
         };
         Some(StreamInfo { id, name, desc })
@@ -429,6 +456,60 @@ impl<'a> Adc<'a> {
     }
 }
 
+/// Where a probe can be reached. The network's name is left out on purpose:
+/// recordings get shared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetStatus {
+    pub state: u8,
+    pub port: u16,
+    /// IPv4, in reading order.
+    pub ip: [u8; 4],
+}
+impl NetStatus {
+    pub fn to_bytes(self) -> [u8; 8] {
+        let ([a, b, c, d], p) = (self.ip, self.port.to_le_bytes());
+        [self.state, 0, p[0], p[1], a, b, c, d]
+    }
+}
+
+/// A Wi-Fi network to join. An empty name forgets the stored one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct NetConfig<'a> {
+    pub ssid: &'a str,
+    pub password: &'a str,
+}
+impl NetConfig<'_> {
+    pub const MAX_LEN: usize = 2 + 32 + 63;
+
+    pub fn check(&self) -> Result<(), &'static str> {
+        match (self.ssid.len(), self.password.len()) {
+            (33.., _) => Err("a network name has at most 32 bytes"),
+            (0, 1..) => Err("the network name is empty"),
+            (_, 0 | 8..=63) => Ok(()),
+            _ => Err("a Wi-Fi password has 8 to 63 characters"),
+        }
+    }
+    /// Payload bytes, or `None` if `check` would complain.
+    pub fn write(&self, out: &mut [u8]) -> Option<usize> {
+        self.check().ok()?;
+        let mut w = Writer::new(out);
+        w.str8(self.ssid);
+        w.str8(self.password);
+        w.finish()
+    }
+    pub fn parse(b: &[u8]) -> Option<NetConfig<'_>> {
+        let mut r = Reader(b);
+        let c = NetConfig { ssid: r.str8()?, password: r.str8()? };
+        c.check().ok().map(|()| c)
+    }
+}
+/// Keeps the password out of logs and panics.
+impl core::fmt::Debug for NetConfig<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("NetConfig").field("ssid", &self.ssid).finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Payload<'a> {
     Hello(Hello<'a>),
@@ -443,6 +524,8 @@ pub enum Payload<'a> {
     Capture { on: bool },
     UartConfig { baud: u32 },
     UartWrite(&'a [u8]),
+    NetStatus(NetStatus),
+    NetConfig(NetConfig<'a>),
 }
 
 impl<'a> Frame<'a> {
@@ -474,6 +557,12 @@ impl<'a> Frame<'a> {
             FrameType::Capture => Payload::Capture { on: r.u8()? != 0 },
             FrameType::UartConfig => Payload::UartConfig { baud: r.u32().filter(|&b| b > 0)? },
             FrameType::UartWrite => Payload::UartWrite(r.0),
+            FrameType::NetStatus => {
+                let state = r.u8()?;
+                r.u8()?;
+                Payload::NetStatus(NetStatus { state, port: r.u16()?, ip: r.arr()? })
+            }
+            FrameType::NetConfig => Payload::NetConfig(NetConfig::parse(self.payload)?),
         })
     }
 }

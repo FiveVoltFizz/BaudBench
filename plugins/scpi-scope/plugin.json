@@ -1,0 +1,15 @@
+{
+  "api": 1,
+  "scheme": "scpi-scope",
+  "name": "Oscilloscope (Rigol, SCPI)",
+  "about": "Rigol DS1000Z, MSO5000 and similar over the network.",
+  "run": ["python3", "scope.py"],
+  "target": { "label": "Address of the scope", "example": "192.168.1.60:5555" },
+  "options": [
+    { "key": "ch1", "label": "Net on channel 1", "default": "VDD" },
+    { "key": "ch2", "label": "Net on channel 2" },
+    { "key": "ch3", "label": "Net on channel 3" },
+    { "key": "ch4", "label": "Net on channel 4" },
+    { "key": "range", "label": "Largest voltage", "default": "50", "help": "Readings are stored in steps of this divided by 32768" }
+  ]
+}

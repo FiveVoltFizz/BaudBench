@@ -42,7 +42,7 @@ Sent on connect, on request and every 2 s, so a listener can join at any time.
 | Field | Type | Meaning |
 |---|---|---|
 | minor | u8 | 0 |
-| flags | u8 | 1: ticks are already host session nanoseconds. 2: the probe can transmit on a UART |
+| flags | u8 | 1: ticks are already host session nanoseconds. 2: the probe can transmit on a UART. 4: it takes NET_CONFIG on a cable |
 | streams | u8 | Number of records below |
 | reserved | u8 | 0 |
 | tick_hz | u32 | Clock rate |
@@ -57,7 +57,7 @@ Each stream record starts with its length (u16, not counting itself), then
 |---|---|
 | 1 UART | `baud u32` |
 | 2 GPIO | `lines u8` (1 to 32), then one str8 name per line, lowest bit first |
-| 3 ADC | `unit u8` (0 V, 1 A, 2 °C, 255 other), `bits u8`, `scale_nano i32`, `offset_micro i32` |
+| 3 ADC | `unit u8` (0 V, 1 A, 2 °C, 255 other), `bits u8`, `scale_nano i32`, `offset_micro i32`, optional `symbol str8` to print after values, such as `rpm` |
 
 An ADC value is `raw * scale_nano / 1e9 + offset_micro / 1e6`. Skip records of an
 unknown kind by their length, and ignore extra bytes at the end of a known one.
@@ -106,7 +106,14 @@ the host cannot tell an idle bus from a dead probe.
 
 ### `0x13` LOG
 
-UTF-8 text from the probe about itself.
+`level u8` (1 is an error), then UTF-8 text from the probe about itself.
+
+### `0x14` NET_STATUS
+
+`state u8, reserved u8, port u16, ip u8[4]`. Sent on change and every second by
+probes that can join a network. States: 0 not set up, 1 joining, 2 online,
+3 failed and retrying. The network's name is not included, because recordings are
+shared.
 
 ## Host to device
 
@@ -117,6 +124,7 @@ UTF-8 text from the probe about itself.
 | `0x22` CAPTURE | `on u8` |
 | `0x23` UART_CONFIG | `baud u32`, for `channel`. The probe answers with a new HELLO |
 | `0x24` UART_WRITE | Bytes to send on `channel`. Ignored unless HELLO sets flag 2 |
+| `0x25` NET_CONFIG | `ssid str8, password str8`. An empty name forgets the network. Ignored unless HELLO sets flag 4, and always on a network link. The probe may restart |
 
 ## Clocks
 
@@ -136,7 +144,10 @@ a net with a synchronised probe, the app offers to align the two on it.
 
 ## Plugins
 
-A plugin is a shared library exporting
+A plugin is a program that exchanges these frames over standard input and output, or
+simpler JSON lines that the host turns into frames. See [plugins](plugins.md).
+
+It can also be a shared library exporting
 `const bb_plugin_api_t *bbench_plugin_v1(void)`: a version number and `open`, `read`, `write` and `close`.
 It exchanges the same frames as a probe on a cable. See
 [`plugin.rs`](../protocol/src/plugin.rs).

@@ -16,11 +16,13 @@
 #define BB_TYPE_EDGES        0x11u
 #define BB_TYPE_ADC          0x12u
 #define BB_TYPE_LOG          0x13u
+#define BB_TYPE_NET_STATUS   0x14u
 #define BB_TYPE_HELLO_REQ    0x20u
 #define BB_TYPE_SYNC_REQ     0x21u
 #define BB_TYPE_CAPTURE      0x22u
 #define BB_TYPE_UART_CONFIG  0x23u
 #define BB_TYPE_UART_WRITE   0x24u
+#define BB_TYPE_NET_CONFIG   0x25u
 
 #define BB_UART_FRAMING          1u
 #define BB_UART_PARITY           2u
@@ -30,6 +32,11 @@
 #define BB_SYNC_REPLY            1u
 #define BB_DEV_HOST_CLOCK        1u
 #define BB_DEV_CAN_TX            2u
+#define BB_DEV_CAN_NET           4u
+#define BB_NET_OFF               0u
+#define BB_NET_JOINING           1u
+#define BB_NET_ONLINE            2u
+#define BB_NET_FAILED            3u
 #define BB_GAP_RING_OVERFLOW     1u
 #define BB_GAP_HW_OVERRUN        2u
 #define BB_GAP_LINK_LOSS         3u

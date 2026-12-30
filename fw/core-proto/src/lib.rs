@@ -151,9 +151,18 @@ impl<const N: usize> FrameSink for Framer<'_, N> {
 /// Commands the target has to carry out, because they touch hardware.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostCommand<'a> {
-    SetBaud { channel: u8, baud: u32 },
-    Write { channel: u8, data: &'a [u8] },
+    SetBaud {
+        channel: u8,
+        baud: u32,
+    },
+    Write {
+        channel: u8,
+        data: &'a [u8],
+    },
     Capture(bool),
+    /// Only targets that advertise CAN_NET see this, and they must ignore it on
+    /// a network link: anyone who can reach the port could move the probe.
+    JoinNetwork(NetConfig<'a>),
 }
 
 /// A complete probe: identity, capture cores and link state.
@@ -201,6 +210,7 @@ impl<C: CaptureCore> Bench<C> {
                     *hello_due = Some(0);
                 }
                 Some(Payload::UartWrite(data)) if info.flags & device_flags::CAN_TX != 0 => run(HostCommand::Write { channel, data }),
+                Some(Payload::NetConfig(c)) if info.flags & device_flags::CAN_NET != 0 => run(HostCommand::JoinNetwork(c)),
                 _ => {}
             }
         });

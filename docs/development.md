@@ -12,6 +12,8 @@ hardware, its recording reproduces it.
 
 | | |
 |---|---|
+| `ingest-core/plugin.rs` | Finds and runs [plugins](plugins.md) |
+| `ingest-core/lines.rs` | Turns JSON lines into frames |
 | `ingest-core/clock.rs` | Offset and drift estimation |
 | `ingest-core/pyramid.rs` | Min/max levels that keep any zoom fast |
 | `ingest-core/analyze.rs` | Fault detectors. Session groups their findings into incidents |
@@ -51,7 +53,7 @@ cargo run -p baudbench -- fixtures/brownout-bootloop.bbench --incident 2 --shot 
 | `--incident 2` | Focus an incident, counting from 1 |
 | `--range 1.8,3.6` | Visible range in seconds |
 | `--cursors 1.49,1.54` | Place A and B |
-| `--open connect` | `connect`, `palette` or `measure` |
+| `--open connect` | `connect`, `connect:<scheme>`, `palette`, `wifi` or `measure` |
 | `--wait 4` | Let live sources run first |
 | `--light` | Light theme |
 

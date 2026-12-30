@@ -39,6 +39,10 @@ pub fn vectors() -> Vec<Vector> {
     let mut big = 0u32.to_le_bytes().to_vec();
     big.extend((0..MAX_PAYLOAD - 4).map(|i| (i % 255) as u8 + 1));
 
+    let mut net = vec![0; NetConfig::MAX_LEN];
+    let n = NetConfig { ssid: "bench", password: "not-a-secret" }.write(&mut net).unwrap();
+    net.truncate(n);
+
     vec![
         v("hello", FrameType::Hello, 0, 0, 0, 1_000, hello),
         v(
@@ -65,6 +69,16 @@ pub fn vectors() -> Vec<Vector> {
         v("hello_req_empty_payload", FrameType::HelloReq, 0, 0, 0xFFFF, 0, vec![]),
         v("uart_max_payload_no_zeros", FrameType::Uart, 1, uart_flags::OVERRUN, 6, u64::MAX, big),
         v("log_all_zero_run", FrameType::Log, 0, 0, 7, 0, vec![0; 300]),
+        v(
+            "net_status_online",
+            FrameType::NetStatus,
+            0,
+            0,
+            8,
+            7_000,
+            NetStatus { state: net_state::ONLINE, port: 7373, ip: [192, 168, 1, 50] }.to_bytes().to_vec(),
+        ),
+        v("net_config", FrameType::NetConfig, 0, 0, 0, 0, net),
     ]
 }
 
@@ -118,6 +132,11 @@ pub fn c_header() -> String {
         ("BB_SYNC_REPLY", sync_flags::REPLY),
         ("BB_DEV_HOST_CLOCK", device_flags::HOST_CLOCK),
         ("BB_DEV_CAN_TX", device_flags::CAN_TX),
+        ("BB_DEV_CAN_NET", device_flags::CAN_NET),
+        ("BB_NET_OFF", net_state::OFF),
+        ("BB_NET_JOINING", net_state::JOINING),
+        ("BB_NET_ONLINE", net_state::ONLINE),
+        ("BB_NET_FAILED", net_state::FAILED),
         ("BB_GAP_RING_OVERFLOW", gap_reason::RING_OVERFLOW),
         ("BB_GAP_HW_OVERRUN", gap_reason::HW_OVERRUN),
         ("BB_GAP_LINK_LOSS", gap_reason::LINK_LOSS),

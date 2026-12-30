@@ -40,6 +40,8 @@ frame_types! {
     Adc = 0x12,
     /// Diagnostic text from the probe itself.
     Log = 0x13,
+    /// Whether the probe is on the network, and where.
+    NetStatus = 0x14,
     /// Host to device: send HELLO now.
     HelloReq = 0x20,
     /// Host to device: clock exchange request.
@@ -50,6 +52,8 @@ frame_types! {
     UartConfig = 0x23,
     /// Host to device: transmit bytes. Only honoured when HELLO advertises CAN_TX.
     UartWrite = 0x24,
+    /// Host to device: join this network and remember it. Refused unless it comes over a cable.
+    NetConfig = 0x25,
 }
 
 /// The fixed little-endian header, exactly 16 bytes on the wire.
