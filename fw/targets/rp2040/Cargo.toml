@@ -1,0 +1,45 @@
+[package]
+name = "bbench-fw-rp2040"
+description = "BaudBench probe firmware for RP2040 and RP2350 boards"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+
+# Its own workspace: another CPU, another lockfile.
+[workspace]
+
+[features]
+default = ["rp2040"]
+rp2040 = ["embassy-rp/rp2040"]
+rp2350 = ["embassy-rp/rp235xa"]
+
+[[bin]]
+name = "bbench-fw-rp2040"
+test = false
+bench = false
+
+[dependencies]
+bbench-core-proto = { path = "../../core-proto" }
+bbench-core-uart = { path = "../../core-uart" }
+bbench-core-gpio = { path = "../../core-gpio" }
+bbench-core-adc = { path = "../../core-adc" }
+bbench-net-usb = { path = "../../net-usb" }
+embassy-rp = { version = "0.10", features = ["critical-section-impl", "rt", "time-driver", "unstable-pac"] }
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread"] }
+embassy-time = "0.5"
+embassy-futures = "0.1"
+embassy-usb = "0.6"
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+static_cell = "2"
+# M0+ has no compare-and-swap; the statics borrow embassy-rp's critical section.
+portable-atomic = { version = "1", features = ["critical-section"] }
+
+[profile.dev]
+opt-level = "s"
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = 2

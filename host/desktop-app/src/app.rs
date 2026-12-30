@@ -1,0 +1,652 @@
+use crate::{
+    commands::{self, Command, Palette},
+    panels, serial, shot,
+    start::{Choice, Connect, primary},
+};
+use bbench_ingest::{
+    Engine, Session,
+    link::Uri,
+    record,
+    session::{Incident, StreamData},
+    sim::{self, Role, SCENARIOS},
+};
+use bbench_timeline::{Theme, View, console::Console, gpu, theme::*, timeline, view::RailScale};
+use eframe::egui::{self, Align, Frame, Layout, Margin, Panel, RichText, Stroke, Ui, vec2};
+use egui_dock::{DockArea, DockState, NodeIndex};
+use egui_phosphor::regular as icon;
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, RwLock, mpsc},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Tab {
+    Timeline,
+    Console,
+    Probes,
+    Incidents,
+    Measure,
+}
+
+enum Overlay {
+    None,
+    Connect,
+    Palette(Palette),
+}
+
+struct Loaded {
+    path: PathBuf,
+    result: Result<(Session, Option<String>), String>,
+}
+
+pub struct App {
+    theme: Theme,
+    gpu: bool,
+    session: Arc<RwLock<Session>>,
+    engine: Option<Engine>,
+    title: String,
+    view: View,
+    console: Console,
+    input: serial::Input,
+    /// Show the panels even though the session is only a console.
+    panels: bool,
+    dock: DockState<Tab>,
+    overlay: Overlay,
+    connect: Connect,
+    toast: Option<(String, bool, f64)>,
+    loading: Option<mpsc::Receiver<Loaded>>,
+    incidents: (u64, f64, Vec<Incident>),
+    options: shot::Options,
+    frame: u32,
+    /// The dock has been laid out for the real window width.
+    sized: bool,
+}
+
+/// Side panels get the width their content needs, the timeline gets the rest.
+fn layout(width: f32) -> DockState<Tab> {
+    let side = (290.0 / width).clamp(0.16, 0.34);
+    let probes = (205.0 / (width * (1.0 - side))).clamp(0.12, 0.34);
+    let mut d = DockState::new(vec![Tab::Timeline]);
+    let t = d.main_surface_mut();
+    let [main, _] = t.split_right(NodeIndex::root(), 1.0 - side, vec![Tab::Incidents, Tab::Measure]);
+    let [main, _] = t.split_left(main, probes, vec![Tab::Probes]);
+    t.split_below(main, 0.72, vec![Tab::Console]);
+    d
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>, options: shot::Options) -> Self {
+        install_fonts(&cc.egui_ctx);
+        let theme = if options.light { Theme::light() } else { Theme::dark() };
+        theme.apply(&cc.egui_ctx);
+        if let Some(rs) = &cc.wgpu_render_state {
+            gpu::install(rs);
+        }
+        let mut app = Self {
+            theme,
+            gpu: cc.wgpu_render_state.is_some(),
+            session: Default::default(),
+            engine: None,
+            title: String::new(),
+            view: View::default(),
+            console: Console::default(),
+            input: Default::default(),
+            panels: false,
+            dock: layout(1440.0),
+            overlay: match options.open.as_deref() {
+                Some("connect") => Overlay::Connect,
+                Some("palette") => Overlay::Palette(Palette::default()),
+                _ => Overlay::None,
+            },
+            connect: Connect::default(),
+            toast: None,
+            loading: None,
+            incidents: (0, 0.0, vec![]),
+            frame: 0,
+            sized: false,
+            options,
+        };
+        for i in app.options.inputs.clone() {
+            if i.contains("://") { app.attach(&i) } else { app.load(Path::new(&i)) }
+        }
+        app
+    }
+
+    fn say(&mut self, ctx: Option<&egui::Context>, text: impl Into<String>, error: bool) {
+        let now = ctx.map_or(0.0, |c| c.input(|i| i.time));
+        self.toast = Some((text.into(), error, now + if error { 9.0 } else { 4.0 }));
+    }
+
+    fn reveal(&mut self, tab: Tab) {
+        if let Some(p) = self.dock.find_tab(&tab) {
+            let _ = self.dock.set_active_tab(p);
+        }
+    }
+
+    fn reset(&mut self) {
+        self.engine = None;
+        self.session = Default::default();
+        (self.view, self.console) = (View::default(), Console::default());
+        self.incidents = (0, 0.0, vec![]);
+        (self.input, self.panels) = (Default::default(), false);
+        self.title.clear();
+    }
+
+    fn attach(&mut self, uri: &str) {
+        if let Err(e) = Uri::parse(uri) {
+            self.connect.error = Some(e.to_string());
+            self.overlay = Overlay::Connect;
+            return;
+        }
+        if self.engine.is_none() {
+            self.reset();
+            match Engine::new() {
+                Ok(e) => {
+                    self.session = e.session.clone();
+                    self.engine = Some(e);
+                    self.title = "Live session".into();
+                    self.view.follow = true;
+                }
+                Err(e) => return self.say(None, format!("Could not start a session: {e}"), true),
+            }
+        }
+        if let Some(Err(e)) = self.engine.as_mut().map(|e| e.connect(uri)) {
+            self.say(None, e.to_string(), true);
+        }
+    }
+
+    fn load(&mut self, path: &Path) {
+        let (tx, rx) = mpsc::channel();
+        let path = path.to_owned();
+        std::thread::spawn(move || {
+            let result = record::read(&path).map(|l| (Session::from_records(&l.records), l.damage)).map_err(|e| e.to_string());
+            let _ = tx.send(Loaded { path, result });
+        });
+        self.loading = Some(rx);
+    }
+
+    fn finish_load(&mut self, ctx: &egui::Context) {
+        let Some(l) = self.loading.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            if self.loading.is_some() {
+                ctx.request_repaint();
+            }
+            return;
+        };
+        self.loading = None;
+        let name = l.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        match l.result {
+            Err(e) => self.say(Some(ctx), format!("Could not open {name}: {e}"), true),
+            Ok((s, damage)) => {
+                self.reset();
+                self.title = name;
+                self.view.fit(&s);
+                self.view.finish_animation();
+                self.session = Arc::new(RwLock::new(s));
+                if let Some(d) = damage {
+                    self.say(Some(ctx), format!("The recording is damaged ({d}). Everything before that is shown."), true);
+                }
+            }
+        }
+    }
+
+    fn save(&mut self, ctx: &egui::Context) {
+        let Some(e) = &self.engine else {
+            return self.say(Some(ctx), "This recording is already saved", false);
+        };
+        let pick = rfd::FileDialog::new()
+            .add_filter("BaudBench recording", &["bbench"])
+            .add_filter("JSON lines", &["jsonl"])
+            .set_file_name("session.bbench")
+            .save_file();
+        if let Some(path) = pick {
+            match e.save(&path) {
+                Ok(()) => self.say(Some(ctx), format!("Saved {}", path.display()), false),
+                Err(e) => self.say(Some(ctx), format!("Could not save: {e}"), true),
+            }
+        }
+    }
+
+    fn run(&mut self, ctx: &egui::Context, c: Command) {
+        let shared = self.session.clone();
+        let s = shared.read().unwrap();
+        let mid = (self.view.t0 + self.view.t1) / 2.0;
+        if commands::needs_timeline(c) && !self.panels && s.is_console_only() {
+            drop(s);
+            return self.say(Some(ctx), "That works on the timeline. Press T to show it.", false);
+        }
+        match c {
+            Command::Connect => {
+                self.connect.error = None;
+                self.overlay = Overlay::Connect;
+            }
+            Command::Palette => self.overlay = Overlay::Palette(Palette::default()),
+            Command::Open => {
+                drop(s);
+                if let Some(p) = rfd::FileDialog::new().add_filter("Recordings", &["bbench", "jsonl"]).pick_file() {
+                    self.load(&p);
+                }
+            }
+            Command::Save => {
+                drop(s);
+                self.save(ctx);
+            }
+            Command::Close => {
+                drop(s);
+                self.reset();
+            }
+            Command::Follow => self.view.follow = self.engine.is_some() && !self.view.follow,
+            Command::Fit => self.view.fit(&s),
+            Command::ZoomIn => self.view.zoom(2.0, mid),
+            Command::ZoomOut => self.view.zoom(0.5, mid),
+            Command::ZoomToCursors => {
+                if let [Some(a), Some(b)] = self.view.cursors {
+                    let (a, b) = (a.min(b) as f64, a.max(b) as f64);
+                    let pad = (b - a) * 0.1;
+                    self.view.go(a - pad, b + pad);
+                }
+            }
+            Command::NextIncident | Command::PreviousIncident => {
+                let list = &self.incidents.2;
+                if list.is_empty() {
+                    drop(s);
+                    return self.say(Some(ctx), "No incidents to step through", false);
+                }
+                let at = list.iter().position(|i| self.view.selected == i.members.first().copied());
+                let n = list.len();
+                let i = match (at, c) {
+                    (None, Command::NextIncident) => 0,
+                    (None, _) => n - 1,
+                    (Some(i), Command::NextIncident) => (i + 1) % n,
+                    (Some(i), _) => (i + n - 1) % n,
+                };
+                self.view.focus_incident(&s, &list[i].members);
+            }
+            Command::NextEdge => timeline::step_edge(&s, &mut self.view, &self.theme, true),
+            Command::PreviousEdge => timeline::step_edge(&s, &mut self.view, &self.theme, false),
+            Command::ClearCursors => (self.view.cursors, self.view.selected) = ([None; 2], None),
+            Command::Marker => {
+                if let Some(e) = &self.engine {
+                    // On the cursor when there is one, otherwise at this instant.
+                    let n = s.markers.len() + 1;
+                    e.marker(self.view.cursors[0].unwrap_or(e.now()), format!("Mark {n}"));
+                }
+            }
+            Command::RailScale => {
+                self.view.rails = if self.view.rails == RailScale::Fit { RailScale::Absolute } else { RailScale::Fit };
+            }
+            Command::Theme => {
+                self.theme = if self.theme.dark { Theme::light() } else { Theme::dark() };
+                self.theme.apply(ctx);
+            }
+            Command::Panels => {
+                if s.is_console_only() {
+                    self.panels = !self.panels;
+                } else {
+                    drop(s);
+                    self.say(Some(ctx), "Only a session with nothing but serial consoles can fill the window", false);
+                }
+            }
+            Command::ResetLayout => (self.dock, self.panels) = (layout(ctx.content_rect().width()), false),
+            Command::Simulate(i) => {
+                drop(s);
+                self.reset();
+                let id = SCENARIOS[i].id;
+                self.attach(&sim::uri(id, Role::Board));
+                if id != "link-overrun" && id != "shorted-rail" {
+                    self.attach(&sim::uri(id, Role::Logic));
+                }
+                self.title = format!("Simulated: {}", SCENARIOS[i].title);
+            }
+        }
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui) -> Option<Command> {
+        let mut run = None;
+        let theme = self.theme.clone();
+        let live = self.engine.is_some();
+        let (empty, serial) = {
+            let s = self.session.read().unwrap();
+            (s.sources.is_empty(), s.is_console_only())
+        };
+        let full = serial && !self.panels;
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let tool = |ui: &mut Ui, c: Command, on: bool, enabled: bool| {
+                let color = if on { theme.gold } else { theme.text };
+                let b = egui::Button::new(RichText::new(commands::icon_of(c)).font(sans(17.0)).color(color)).min_size(vec2(32.0, 28.0));
+                let b = if on { b.fill(theme.gold.gamma_multiply(0.16)) } else { b };
+                let label = commands::TABLE.iter().find(|t| t.0 == c).map_or("", |t| t.2);
+                let hint = commands::shortcut(ui.ctx(), c).map_or(label.to_owned(), |s| format!("{label}  {s}"));
+                ui.add_enabled(enabled, b).on_hover_text(hint).clicked()
+            };
+            ui.label(RichText::new("BaudBench").font(bold(15.5)));
+            ui.add_space(10.0);
+            if primary(ui, &theme, &format!("{}  Connect", icon::PLUGS_CONNECTED)).clicked() {
+                run = Some(Command::Connect);
+            }
+            for c in [Command::Open, Command::Save] {
+                if tool(ui, c, false, c == Command::Open || live) {
+                    run = Some(c);
+                }
+            }
+            ui.add_space(8.0);
+            if live {
+                let on = self.view.follow;
+                let text = RichText::new(format!("{}  {}", icon::BROADCAST, if on { "Live" } else { "Go live" })).color(if on {
+                    theme.ok
+                } else {
+                    theme.text
+                });
+                if ui.button(text).on_hover_text("Follow live data  Space").clicked() {
+                    run = Some(Command::Follow);
+                }
+            }
+            for (c, on) in [(Command::Fit, false), (Command::ZoomToCursors, false), (Command::RailScale, self.view.rails == RailScale::Fit)]
+            {
+                if full {
+                    break;
+                }
+                let ok = !empty && (c != Command::ZoomToCursors || self.view.cursors.iter().all(Option::is_some));
+                if tool(ui, c, on, ok) {
+                    run = Some(c);
+                }
+            }
+            ui.add_space(8.0);
+            let n = self.incidents.2.len();
+            if n > 0 {
+                if tool(ui, Command::PreviousIncident, false, true) {
+                    run = Some(Command::PreviousIncident);
+                }
+                let at = self.incidents.2.iter().position(|i| self.view.selected == i.members.first().copied());
+                let worst = self.incidents.2.iter().map(|i| i.severity).max().unwrap();
+                let plural = if n == 1 { "incident" } else { "incidents" };
+                let text = at.map_or(format!("{n} {plural}"), |i| format!("{} of {n}", i + 1));
+                ui.label(RichText::new(text).color(theme.severity(worst)));
+                if tool(ui, Command::NextIncident, false, true) {
+                    run = Some(Command::NextIncident);
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                for c in [Command::Theme, Command::Palette] {
+                    if tool(ui, c, false, true) {
+                        run = Some(c);
+                    }
+                }
+                if serial && tool(ui, Command::Panels, self.panels, true) {
+                    run = Some(Command::Panels);
+                }
+                ui.add_space(8.0);
+                ui.add(egui::Label::new(RichText::new(&self.title).color(theme.muted)).truncate());
+            });
+        });
+        run
+    }
+
+    fn dock_style(&self, ui: &Ui) -> egui_dock::Style {
+        let t = &self.theme;
+        let mut s = egui_dock::Style::from_egui(ui.style());
+        s.main_surface_border_stroke = Stroke::NONE;
+        s.separator.width = 1.0;
+        s.separator.extra_interact_width = 6.0;
+        s.separator.color_idle = t.line;
+        s.separator.color_hovered = t.gold;
+        s.separator.color_dragged = t.gold;
+        s.tab_bar.bg_fill = t.panel;
+        s.tab_bar.height = 30.0;
+        s.tab_bar.hline_color = egui::Color32::TRANSPARENT;
+        s.tab_bar.corner_radius = 0.into();
+        for (x, fg) in [
+            (&mut s.tab.active, t.text),
+            (&mut s.tab.focused, t.text),
+            (&mut s.tab.hovered, t.text),
+            (&mut s.tab.inactive, t.muted),
+            (&mut s.tab.active_with_kb_focus, t.text),
+            (&mut s.tab.inactive_with_kb_focus, t.text),
+            (&mut s.tab.focused_with_kb_focus, t.text),
+        ] {
+            (x.bg_fill, x.text_color, x.outline_color) = (t.panel, fg, egui::Color32::TRANSPARENT);
+            x.corner_radius = 0.into();
+        }
+        s.tab.hline_below_active_tab_name = false;
+        s.tab.tab_body.bg_fill = t.panel;
+        s.tab.tab_body.stroke = Stroke::NONE;
+        s.tab.tab_body.corner_radius = 0.into();
+        s.tab.tab_body.inner_margin = Margin::ZERO;
+        s.overlay.selection_color = t.gold.gamma_multiply(0.25);
+        s
+    }
+
+    /// Drives `--shot`: wait for data, apply the requested state, grab the frame.
+    fn script(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.options.shot.clone() else { return };
+        ctx.request_repaint();
+        let waited = ctx.input(|i| i.time) >= self.options.wait;
+        if self.loading.is_some() || !waited {
+            return;
+        }
+        self.frame += 1;
+        if self.frame == 3 {
+            let shared = self.session.clone();
+            let s = shared.read().unwrap();
+            if let Some((a, b)) = self.options.range {
+                self.view.go(a * 1e9, b * 1e9);
+            }
+            if let Some(m) = self.options.incident.and_then(|i| s.incidents().get(i.wrapping_sub(1)).map(|i| i.members.clone())) {
+                self.view.focus_incident(&s, &m);
+            }
+            if let Some((a, b)) = self.options.cursors {
+                self.view.cursors = [Some(a), Some(b)];
+            }
+            self.view.finish_animation();
+        }
+        if self.frame == 30 {
+            shot::capture(ctx, path);
+        }
+    }
+}
+
+struct Tabs<'a> {
+    s: &'a Session,
+    engine: Option<&'a Engine>,
+    incidents: &'a [Incident],
+    view: &'a mut View,
+    console: &'a mut Console,
+    input: &'a mut serial::Input,
+    theme: &'a Theme,
+    gpu: bool,
+}
+
+impl Tabs<'_> {
+    fn console_tab(&mut self, ui: &mut Ui) {
+        let t = self.theme;
+        Frame::new().inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let room = ui.available_width();
+                serial::filter_box(ui, self.console, (room - 460.0).clamp(80.0, 210.0));
+                serial::level_box(ui, self.console);
+                serial::time_box(ui, self.console, "From cursor A");
+                ui.checkbox(&mut self.console.events, if room > 660.0 { "Show rail and logic events" } else { "Events" })
+                    .on_hover_text("Mix rail and logic events in with the console lines");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(RichText::new(format!("{} rows", self.console.len())).color(t.faint));
+                });
+            });
+        });
+        let target =
+            self.engine.and_then(|e| {
+                self.s.sources.iter().enumerate().filter(|(_, s)| s.can_transmit()).find_map(|(i, s)| {
+                    s.streams.iter().find(|x| matches!(x.data, StreamData::Uart(_))).map(|x| (e, i, x.id, x.name.clone()))
+                })
+            });
+        let input = if target.is_some() { 36.0 } else { 0.0 };
+        let size = vec2(ui.available_width(), ui.available_height() - input);
+        ui.allocate_ui(size, |ui| self.console.show(ui, self.s, self.view, t));
+        if let Some((e, source, channel, name)) = target {
+            Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
+                let edit = egui::TextEdit::singleline(&mut self.input.text)
+                    .font(mono(12.5))
+                    .hint_text(format!("Send a line to {name}"))
+                    .desired_width(f32::INFINITY)
+                    .margin(vec2(8.0, 4.0));
+                let r = ui.add(edit);
+                self.input.submit(ui, &r, e, source, channel);
+            });
+        }
+    }
+}
+
+impl egui_dock::TabViewer for Tabs<'_> {
+    type Tab = Tab;
+    fn id(&mut self, tab: &mut Tab) -> egui::Id {
+        egui::Id::unique(*tab as u8)
+    }
+    fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
+        let t = match tab {
+            Tab::Timeline => "Timeline",
+            Tab::Console => "Console",
+            Tab::Probes => "Probes",
+            Tab::Incidents => "Incidents",
+            Tab::Measure => "Measure",
+        };
+        RichText::new(t).font(sans(13.0)).into()
+    }
+    fn is_closeable(&self, _: &Tab) -> bool {
+        false
+    }
+    fn scroll_bars(&self, _: &Tab) -> [bool; 2] {
+        [false, false]
+    }
+    fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
+        let pad = Margin { left: 10, right: 8, top: 6, bottom: 4 };
+        match tab {
+            Tab::Timeline => timeline::show(ui, self.s, self.incidents, self.view, self.theme, self.gpu),
+            Tab::Console => self.console_tab(ui),
+            Tab::Probes => {
+                Frame::new().inner_margin(pad).show(ui, |ui| panels::probes(ui, self.s, self.engine, self.view, self.theme));
+            }
+            Tab::Incidents => {
+                Frame::new().inner_margin(pad).show(ui, |ui| panels::incidents(ui, self.s, self.incidents, self.view, self.theme));
+            }
+            Tab::Measure => {
+                Frame::new().inner_margin(pad).show(ui, |ui| panels::measure(ui, self.s, self.view, self.theme));
+            }
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.finish_load(&ctx);
+        self.script(&ctx);
+        if !std::mem::replace(&mut self.sized, true) {
+            self.dock = layout(ctx.content_rect().width());
+            if self.options.open.as_deref() == Some("measure") {
+                self.reveal(Tab::Measure);
+            }
+        }
+        let now = ctx.input(|i| i.time);
+        let mut run = if matches!(self.overlay, Overlay::None) { commands::from_keyboard(&ctx) } else { None };
+        if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned())) {
+            self.load(&p);
+        }
+
+        let shared = self.session.clone();
+        {
+            let s = shared.read().unwrap();
+            let moving = self.view.tick(ctx.input(|i| i.stable_dt).min(0.1), s.end);
+            if moving {
+                ctx.request_repaint();
+            } else if self.engine.is_some() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+            // Live data changes every frame, so regroup at 5 Hz; a loaded file is grouped at once.
+            if s.revision != self.incidents.0 && (self.engine.is_none() || now - self.incidents.1 > 0.2) {
+                self.incidents = (s.revision, now, s.incidents());
+            }
+        }
+
+        let bar = Frame::new().fill(self.theme.panel).inner_margin(Margin::symmetric(12, 0));
+        Panel::top("toolbar").exact_size(46.0).frame(bar).show(ui, |ui| run = run.or(self.toolbar(ui)));
+
+        let theme = self.theme.clone();
+        let mut attach = None;
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            let s = shared.read().unwrap();
+            if s.sources.is_empty() {
+                if self.engine.is_some() || self.loading.is_some() {
+                    ui.painter().rect_filled(ui.max_rect(), 0.0, theme.mask);
+                    ctx.request_repaint();
+                    return;
+                }
+                match self.connect.welcome(ui, &theme) {
+                    Some(Choice::Run(c)) => run = Some(c),
+                    Some(Choice::Connect(u)) => attach = Some(u),
+                    None => {}
+                }
+                return;
+            }
+            self.view.hover = None;
+            if s.is_console_only() && !self.panels {
+                return serial::show(ui, &s, self.engine.as_ref(), &mut self.view, &mut self.console, &mut self.input, &theme);
+            }
+            let style = self.dock_style(ui);
+            let mut tabs = Tabs {
+                s: &s,
+                engine: self.engine.as_ref(),
+                incidents: &self.incidents.2,
+                view: &mut self.view,
+                console: &mut self.console,
+                input: &mut self.input,
+                theme: &theme,
+                gpu: self.gpu,
+            };
+            DockArea::new(&mut self.dock)
+                .style(style)
+                .show_close_buttons(false)
+                .show_leaf_close_all_buttons(false)
+                .show_leaf_collapse_buttons(false)
+                .show_inside(ui, &mut tabs);
+        });
+
+        match &mut self.overlay {
+            Overlay::None => {}
+            Overlay::Connect => {
+                if let Some(done) = self.connect.dialog(&ctx, &theme) {
+                    self.overlay = Overlay::None;
+                    attach = done.or(attach);
+                }
+            }
+            Overlay::Palette(p) => {
+                if let Some(done) = p.show(&ctx, &theme) {
+                    self.overlay = Overlay::None;
+                    run = done.or(run);
+                }
+            }
+        }
+        if let Some(u) = attach {
+            self.attach(&u);
+        }
+        if let Some(c) = run {
+            self.run(&ctx, c);
+        }
+
+        if let Some((text, error, until)) = &self.toast {
+            if now > *until {
+                self.toast = None;
+            } else {
+                let color = if *error { theme.error } else { theme.text };
+                egui::Area::new(egui::Id::unique("toast"))
+                    .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -22.0))
+                    .order(egui::Order::Foreground)
+                    .show(&ctx, |ui| {
+                        Frame::popup(ui.style()).fill(theme.raised).inner_margin(Margin::symmetric(14, 9)).show(ui, |ui| {
+                            ui.set_max_width(560.0);
+                            ui.label(RichText::new(text).color(color));
+                        });
+                    });
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            }
+        }
+    }
+}

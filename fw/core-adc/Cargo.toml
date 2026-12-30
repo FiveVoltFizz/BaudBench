@@ -1,0 +1,14 @@
+[package]
+name = "bbench-core-adc"
+description = "ADC block capture core: DMA buffers in, scaled uniform sample frames out"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bbench-core-proto.workspace = true
+heapless.workspace = true
+
+[lints]
+workspace = true

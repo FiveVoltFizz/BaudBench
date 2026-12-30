@@ -1,0 +1,20 @@
+[package]
+name = "bbench-timeline"
+description = "GPU timeline canvas, interleaved console and theme"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bbench-ingest.workspace = true
+egui = "0.38"
+egui-wgpu = "0.38"
+egui-phosphor = "0.15"
+bytemuck = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+bbench-protocol = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true

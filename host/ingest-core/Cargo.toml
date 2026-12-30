@@ -1,0 +1,32 @@
+[package]
+name = "bbench-ingest"
+description = "Host ingest: links, clock alignment, session store, recording, fault analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "bbench"
+path = "src/bin/bbench.rs"
+
+[dependencies]
+bbench-protocol.workspace = true
+bbench-core-proto.workspace = true
+bbench-core-uart.workspace = true
+bbench-core-gpio.workspace = true
+bbench-core-adc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+crossbeam-channel.workspace = true
+libloading.workspace = true
+serialport = { version = "4.8", default-features = false }
+
+[dev-dependencies]
+bbench-net-tcp.workspace = true
+embedded-io-async = "0.7"
+embedded-hal-async = "1"
+futures-lite = "2"
+
+[lints]
+workspace = true

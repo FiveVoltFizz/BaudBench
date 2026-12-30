@@ -1,0 +1,22 @@
+[package]
+name = "bbench-protocol"
+description = "BaudBench wire ABI: 16-byte FrameHeaderV1, COBS + CRC16-CCITT framing, typed payloads"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+std = []
+
+[[bin]]
+name = "bbench-protogen"
+path = "src/bin/protogen.rs"
+required-features = ["std"]
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

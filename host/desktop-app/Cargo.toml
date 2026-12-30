@@ -1,0 +1,19 @@
+[package]
+name = "baudbench"
+description = "BaudBench desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bbench-ingest.workspace = true
+bbench-timeline.workspace = true
+eframe = "0.38"
+egui_dock = "0.23"
+egui-phosphor = "0.15"
+rfd = "0.18"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[lints]
+workspace = true

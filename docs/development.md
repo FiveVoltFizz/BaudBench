@@ -1,0 +1,69 @@
+# Development
+
+```
+probe ── wire frames ── link ── engine ── Record ──► Session ──► timeline, console, panels
+                                             └──► .bbench on disk
+```
+
+A `Session` is built from `Record`s only, live or replayed. If a bug shows up on
+hardware, its recording reproduces it.
+
+## Where things are
+
+| | |
+|---|---|
+| `ingest-core/clock.rs` | Offset and drift estimation |
+| `ingest-core/pyramid.rs` | Min/max levels that keep any zoom fast |
+| `ingest-core/analyze.rs` | Fault detectors. Session groups their findings into incidents |
+| `ingest-core/sim.rs` | Virtual boards, wired to the real firmware cores |
+| `ui-timeline` | Timeline and console widgets, theme, trace shader. Works in any egui app |
+| `desktop-app/commands.rs` | Every action in one table: button, shortcut, palette |
+
+## Fixtures
+
+They come from the simulator, not from real boards. After changing it on purpose:
+
+```bash
+cargo run --release -p bbench-ingest --bin bbench -- fixtures fixtures
+```
+
+The test that compares them byte for byte runs on Apple silicon only, because the
+last digit of `sin` and `exp` differs between platforms.
+
+After changing the protocol:
+
+```bash
+cargo run -p bbench-protocol --features std --bin bbench-protogen
+```
+
+## Screenshots
+
+`--shot` renders one frame to a file and exits, which also makes UI changes easy
+to compare:
+
+```bash
+cargo run -p baudbench -- fixtures/brownout-bootloop.bbench --incident 2 --shot out.png
+```
+
+| Option | |
+|---|---|
+| `--size 1440x900` | Window size in points |
+| `--incident 2` | Focus an incident, counting from 1 |
+| `--range 1.8,3.6` | Visible range in seconds |
+| `--cursors 1.49,1.54` | Place A and B |
+| `--open connect` | `connect`, `palette` or `measure` |
+| `--wait 4` | Let live sources run first |
+| `--light` | Light theme |
+
+Any address can be given instead of a file.
+
+## Checking the ESP32-S3 target without its toolchain
+
+Stock Rust cannot link for Xtensa, but it can type-check. In `fw/targets/esp32s3`:
+
+```bash
+RUSTC_BOOTSTRAP=1 cargo +stable check --release
+```
+
+This needs `rustup component add rust-src`. Ignore the warnings about an
+unrecognized processor.

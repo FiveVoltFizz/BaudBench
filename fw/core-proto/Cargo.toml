@@ -1,0 +1,13 @@
+[package]
+name = "bbench-core-proto"
+description = "Composes capture cores into one framed BaudBench link"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bbench-protocol.workspace = true
+
+[lints]
+workspace = true

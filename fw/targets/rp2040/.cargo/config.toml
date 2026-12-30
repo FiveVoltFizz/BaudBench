@@ -1,0 +1,6 @@
+[build]
+target = "thumbv6m-none-eabi"
+
+[alias]
+rp2040 = "build --release"
+rp2350 = "build --release --no-default-features --features rp2350 --target thumbv8m.main-none-eabihf"

@@ -1,0 +1,155 @@
+//! The checked-in recordings are the contract between firmware, host and UI.
+
+use bbench_ingest::{
+    Ns, Session,
+    clock::Quality,
+    protocol::gap_reason,
+    record,
+    session::StreamData,
+    sim::{self, Role},
+};
+use std::path::PathBuf;
+
+fn path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(name)
+}
+fn load(name: &str) -> Session {
+    let l = record::read(&path(name)).unwrap();
+    assert!(l.damage.is_none());
+    Session::from_records(&l.records)
+}
+fn titles(s: &Session, incident: usize) -> Vec<String> {
+    s.incidents()[incident].members.iter().map(|&i| s.analyzer.findings[i].title.clone()).collect()
+}
+fn gpio(s: &Session, src: usize) -> (usize, &bbench_ingest::store::EdgeStore) {
+    s.sources[src]
+        .streams
+        .iter()
+        .enumerate()
+        .find_map(|(i, st)| if let StreamData::Gpio(g) = &st.data { Some((i, g)) } else { None })
+        .unwrap()
+}
+
+/// `exp` and `sin` round differently between platforms, so byte equality is only
+/// checked where the fixtures were made.
+#[test]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn fixtures_are_reproducible() {
+    let want = record::read(&path("brownout-bootloop.bbench")).unwrap().records;
+    assert!(sim::generate("brownout-bootloop", &[Role::Board, Role::Logic], 1, 6.0).unwrap() == want, "run `bbench fixtures fixtures`");
+}
+
+#[test]
+fn brownout_is_traced_from_rail_to_reset_to_console() {
+    let s = load("brownout-bootloop.bbench");
+    let chain = s
+        .incidents()
+        .iter()
+        .position(|i| s.analyzer.findings[i.members[0]].title.starts_with("VDD_3V3 sagged"))
+        .expect("the sag is the root cause");
+    let t = titles(&s, chain);
+    assert!(t[1].contains("nRST asserted") && t.iter().any(|x| x.contains("BROWNOUT_RST")), "{t:?}");
+    assert!(s.analyzer.findings.iter().any(|f| f.title.starts_with("Boot loop")));
+}
+
+/// The headline claim: two probes with unrelated, drifting clocks agree on when
+/// a shared net moved, to within the error they report.
+#[test]
+fn independent_probes_agree_on_shared_edges() {
+    let s = load("brownout-bootloop.bbench");
+    let resets = |src: usize| -> Vec<Ns> {
+        let (_, g) = gpio(&s, src);
+        let bit = g.names.iter().position(|n| n == "nRST").unwrap();
+        g.transitions(bit, 0..Ns::MAX).map(|(t, _)| s.sources[src].clock.to_session(t)).collect()
+    };
+    let (a, b) = (resets(0), resets(1));
+    assert_eq!(a.len(), b.len());
+    assert!(a.len() >= 6);
+    let bound = s.mutual_error(0, 1);
+    assert!(bound < 500_000, "{bound}");
+    for (x, y) in a.iter().zip(&b) {
+        assert!((x - y).abs() <= bound, "{x} vs {y}, bound {bound}");
+    }
+    let Quality::Synced { skew_ppm, .. } = s.sources[0].clock.quality() else { panic!() };
+    assert!((skew_ppm + 38.0).abs() < 15.0, "simulated at +38 ppm, corrected by {skew_ppm}");
+}
+
+/// Without SYNC a probe is late by its link latency; a shared net fixes that.
+#[test]
+fn unsynced_probe_aligns_on_a_shared_net() {
+    let mut records = record::read(&path("brownout-bootloop.bbench")).unwrap().records;
+    let is_sync = |raw: &[u8]| raw[1] == bbench_ingest::protocol::FrameType::Sync as u8;
+    records.retain(|r| !matches!(r, record::Record::Frame { src: 1, raw, .. } if is_sync(raw)));
+    let mut s = Session::from_records(&records);
+    assert_eq!(s.sources[1].clock.quality(), Quality::Unsynced);
+    let (net, by) = s.suggest_alignment(1).unwrap();
+    assert!(["nRST", "WIFI_EN"].contains(&net.as_str()), "a quiet net is preferred over the busy bus, got {net}");
+    s.apply(&record::Record::Align { src: 1, by_ns: by });
+    let first = |s: &Session, i: usize| {
+        let (_, g) = gpio(s, i);
+        s.sources[i].clock.to_session(g.transitions(0, 0..Ns::MAX).nth(1).unwrap().0)
+    };
+    assert!((first(&s, 0) - first(&s, 1)).abs() < 400_000);
+}
+
+#[test]
+fn stuck_bus_explains_the_timeouts() {
+    let s = load("i2c-stuck-bus.bbench");
+    let all: Vec<_> = (0..s.incidents().len()).map(|i| titles(&s, i)).collect();
+    assert!(all.iter().any(|t| t[0] == "SDA stuck low" && t.iter().any(|x| x.contains("transaction timeout"))), "{all:?}");
+}
+
+#[test]
+fn shorted_rail_is_named() {
+    let s = load("shorted-rail.bbench");
+    assert!(s.analyzer.findings.iter().any(|f| f.title == "VCORE_1V2 never starts"));
+}
+
+#[test]
+fn healthy_board_raises_no_alarm() {
+    let s = load("healthy-boot.jsonl");
+    let f = &s.analyzer.findings;
+    assert!(f.is_empty(), "{:?}", f.iter().map(|f| &f.title).collect::<Vec<_>>());
+    assert!(s.sources[0].streams.iter().all(|s| s.gaps.is_empty()));
+}
+
+#[test]
+fn every_lost_byte_is_accounted_for() {
+    let s = load("link-overrun.bbench");
+    let src = &s.sources[0];
+    let reasons: Vec<u8> = src.streams.iter().flat_map(|s| &s.gaps).map(|g| g.reason).collect();
+    assert!(reasons.contains(&gap_reason::RING_OVERFLOW) && reasons.contains(&gap_reason::LINK_LOSS));
+    assert!(src.lost_frames > 0);
+    assert!(s.analyzer.findings.is_empty(), "a hole in the data is not a fault on the board");
+    // Rails are sampled at a fixed rate, so samples present plus samples lost must
+    // cover the whole recording.
+    for st in &src.streams {
+        let StreamData::Adc(a) = &st.data else { continue };
+        let missing: Ns = st.gaps.iter().map(|g| g.t1 - g.t0).sum();
+        let present: f64 = a.segments.iter().map(|s| s.len as f64 * s.dt).sum();
+        let total = (a.segments.last().unwrap().end() - a.segments[0].t0) as f64;
+        assert!(present + missing as f64 >= total * 0.999, "{}: {present} + {missing} < {total}", st.name);
+    }
+}
+
+#[test]
+fn live_engine_saves_what_it_showed() {
+    let mut e = bbench_ingest::Engine::new().unwrap();
+    e.connect("sim://healthy-boot").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    let out = std::env::temp_dir().join(format!("bbench-live-{}.bbench", std::process::id()));
+    e.save(&out).unwrap();
+    let saved = Session::from_records(&record::read(&out).unwrap().records);
+    std::fs::remove_file(&out).unwrap();
+    let live = e.session.read().unwrap();
+    assert!(matches!(saved.sources[0].clock.quality(), Quality::Synced { .. }));
+    assert_eq!(saved.sources[0].streams.len(), live.sources[0].streams.len());
+    let lines = |s: &Session| {
+        s.sources[0]
+            .streams
+            .iter()
+            .filter_map(|s| if let StreamData::Uart(u) = &s.data { Some(u.lines.len()) } else { None })
+            .sum::<usize>()
+    };
+    assert!(lines(&saved) > 5);
+}

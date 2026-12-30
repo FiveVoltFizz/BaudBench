@@ -1,0 +1,23 @@
+[package]
+name = "bbench-probe-digilent"
+description = "Optional plugin: Digilent WaveForms analog inputs as a BaudBench probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "bbench_probe_digilent"
+crate-type = ["cdylib", "rlib"]
+
+# A stand-in for libdwf, so the plugin is tested without hardware or the SDK.
+[[example]]
+name = "mock_dwf"
+crate-type = ["cdylib"]
+
+[dependencies]
+bbench-protocol.workspace = true
+libloading.workspace = true
+
+[lints]
+workspace = true

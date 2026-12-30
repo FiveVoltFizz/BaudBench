@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = [
+    "protocol",
+    "fw/core-proto", "fw/core-uart", "fw/core-gpio", "fw/core-adc", "fw/net-usb", "fw/net-tcp",
+    "host/ingest-core", "host/probe-sigrok-sidecar", "host/probe-digilent-plugin",
+    "host/ui-timeline", "host/desktop-app",
+]
+# Firmware images build for other CPUs and carry their own lockfiles.
+exclude = ["fw/targets/esp32s3", "fw/targets/rp2040"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.clippy]
+type_complexity = "allow"
+too_many_arguments = "allow"
+
+[workspace.dependencies]
+bbench-protocol = { path = "protocol" }
+bbench-core-proto = { path = "fw/core-proto" }
+bbench-core-uart = { path = "fw/core-uart" }
+bbench-core-gpio = { path = "fw/core-gpio" }
+bbench-core-adc = { path = "fw/core-adc" }
+bbench-net-tcp = { path = "fw/net-tcp" }
+bbench-ingest = { path = "host/ingest-core" }
+bbench-timeline = { path = "host/ui-timeline" }
+heapless = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libloading = "0.9"
+crossbeam-channel = "0.5"
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+[profile.release]
+lto = "thin"
+codegen-units = 4

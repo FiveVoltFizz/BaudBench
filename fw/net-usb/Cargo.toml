@@ -1,0 +1,16 @@
+[package]
+name = "bbench-net-usb"
+description = "USB-CDC transport for embassy-usb devices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bbench-core-proto.workspace = true
+embassy-usb = { version = "0.6", default-features = false }
+embassy-futures = "0.1"
+embedded-hal-async = "1"
+
+[lints]
+workspace = true
