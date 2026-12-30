@@ -58,6 +58,10 @@ cd host/desktop-app/icon && cargo run --release
 The app loads `out/dock.png` or `out/window.png`. `out/` also has `BaudBench.icns`,
 `BaudBench.ico` and a Linux `hicolor` folder, ready for installers.
 
+The website has its own copies: `site/icon.svg` is `small.svg`, `site/mark.svg` is the
+two lines without the tile, and `site/apple-touch-icon.png` is `full.svg` without
+round corners, because iOS adds them.
+
 ## Screenshots
 
 `--shot` renders one frame to a file and exits, which also makes UI changes easy

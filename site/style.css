@@ -31,8 +31,9 @@ kbd { font: 500 .85em PlexMono, monospace; padding: .1em .5em; border-radius: 5p
 /* No edge under the bar: what scrolls beneath it fades out. */
 .bar { position: fixed; inset: 0 0 auto; z-index: 5; display: flex; align-items: center; justify-content: space-between; padding: 16px var(--edge); }
 .bar::before { content: ""; position: absolute; inset: 0 0 -28px; z-index: -1; pointer-events: none; background: linear-gradient(var(--mask) 55%, transparent); }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 1.15rem; color: var(--text); text-decoration: none; }
-.brand img { width: 40px; height: 40px; margin: -2px 0 -2px -4px; }
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 400; font-size: 1.25rem; letter-spacing: -.02em; color: var(--text); text-decoration: none; }
+.brand img { width: 36px; height: 25px; }
+.brand b { font-weight: 600; }
 nav { display: flex; align-items: center; gap: clamp(16px, 2.6vw, 38px); font-size: 1rem; }
 nav a:not(.button) { color: var(--muted); text-decoration: none; padding: 8px 0; }
 nav a:not(.button):hover { color: var(--text); }
