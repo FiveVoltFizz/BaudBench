@@ -7,7 +7,8 @@ members = [
     "host/ui-timeline", "host/desktop-app",
 ]
 # Firmware images build for other CPUs and carry their own lockfiles.
-exclude = ["fw/targets/esp32s3", "fw/targets/rp2040"]
+# The icon renderer is run by hand.
+exclude = ["fw/targets/esp32s3", "fw/targets/rp2040", "host/desktop-app/icon"]
 
 [workspace.package]
 version = "0.0.1-alpha"

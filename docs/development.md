@@ -38,6 +38,26 @@ After changing the protocol:
 cargo run -p bbench-protocol --features std --bin bbench-protogen
 ```
 
+## App icon
+
+`host/desktop-app/icon` holds one SVG per size range, because fine lines blur away
+when a large icon is shrunk. After editing one, render the set on a Mac:
+
+```bash
+cd host/desktop-app/icon && cargo run --release
+```
+
+| SVG | Used at |
+|---|---|
+| `tiny.svg` | 16 px |
+| `tiny24.svg` | 20 and 24 px |
+| `small.svg` | 32 to 48 px, and 64 px on Windows and Linux |
+| `medium.svg` | 64 px on macOS, and 128 px |
+| `full.svg` | 256 px and up |
+
+The app loads `out/dock.png` or `out/window.png`. `out/` also has `BaudBench.icns`,
+`BaudBench.ico` and a Linux `hicolor` folder, ready for installers.
+
 ## Screenshots
 
 `--shot` renders one frame to a file and exits, which also makes UI changes easy

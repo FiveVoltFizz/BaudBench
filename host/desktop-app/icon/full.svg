@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2048 2048">
+  <!-- 256 px and up: every detail. The body sits on Apple's 824/1024 icon grid. -->
+  <defs>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="202" y1="202" x2="1846" y2="1846"><stop offset="0.1" stop-color="#3b4552"/><stop offset="0.3" stop-color="#313b46"/><stop offset="0.76" stop-color="#1e2731"/><stop offset="1" stop-color="#1a222b"/></linearGradient>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="202" y1="202" x2="1846" y2="1846"><stop offset="0.1" stop-color="#828c94"/><stop offset="0.3" stop-color="#626c76"/><stop offset="0.76" stop-color="#3e4854"/><stop offset="1" stop-color="#36404b"/></linearGradient>
+    <linearGradient id="bezel" gradientUnits="userSpaceOnUse" x1="202" y1="202" x2="1846" y2="1846"><stop offset="0.1" stop-color="#57626c"/><stop offset="0.3" stop-color="#434e59"/><stop offset="0.76" stop-color="#2b3540"/><stop offset="1" stop-color="#232c35"/></linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="202" y1="202" x2="1846" y2="1846"><stop offset="0.1" stop-color="#7f8991"/><stop offset="0.3" stop-color="#68727b"/><stop offset="0.76" stop-color="#535d67"/><stop offset="1" stop-color="#4a545e"/></linearGradient>
+    <linearGradient id="groove" gradientUnits="userSpaceOnUse" x1="202" y1="202" x2="1846" y2="1846"><stop offset="0.1" stop-color="#28333b"/><stop offset="0.3" stop-color="#202830"/><stop offset="0.76" stop-color="#121b22"/><stop offset="1" stop-color="#10181e"/></linearGradient>
+    <linearGradient id="inset" gradientUnits="userSpaceOnUse" x1="202" y1="202" x2="1846" y2="1846"><stop offset="0.1" stop-color="#2e3945"/><stop offset="0.3" stop-color="#28313c"/><stop offset="0.76" stop-color="#1a212a"/><stop offset="1" stop-color="#161d25"/></linearGradient>
+    <linearGradient id="hair" gradientUnits="userSpaceOnUse" x1="202" y1="202" x2="1846" y2="1846"><stop offset="0.1" stop-color="#4b5763"/><stop offset="0.3" stop-color="#424e59"/><stop offset="0.76" stop-color="#303945"/><stop offset="1" stop-color="#2a333d"/></linearGradient>
+    <linearGradient id="screen" gradientUnits="userSpaceOnUse" x1="202" y1="202" x2="1846" y2="1846"><stop offset="0.1" stop-color="#2e3b44"/><stop offset="0.3" stop-color="#2a333c"/><stop offset="0.76" stop-color="#1a222b"/><stop offset="1" stop-color="#131b22"/></linearGradient>
+    <linearGradient id="amber" gradientUnits="userSpaceOnUse" x1="980" y1="0" x2="1090" y2="0"><stop stop-color="#ffb000" stop-opacity=".08"/><stop offset="1" stop-color="#ffb000" stop-opacity=".26"/></linearGradient>
+  </defs>
+  <rect x="202" y="202" width="1644" height="1644" rx="326" fill="url(#rim)"/>
+  <rect x="222" y="222" width="1604" height="1604" rx="306" fill="url(#edge)"/>
+  <rect x="229" y="229" width="1590" height="1590" rx="299" fill="url(#bezel)"/>
+  <rect x="258" y="258" width="1532" height="1532" rx="270" fill="url(#lip)"/>
+  <rect x="266.5" y="266.5" width="1515.0" height="1515.0" rx="261.5" fill="url(#groove)"/>
+  <rect x="274" y="274" width="1500" height="1500" rx="254" fill="url(#inset)"/>
+  <rect x="291" y="291" width="1466" height="1466" rx="237" fill="url(#hair)"/>
+  <rect x="298" y="298" width="1452" height="1452" rx="230" fill="url(#screen)"/>
+  <g fill="none" stroke="#8296a8">
+    <g stroke-width="5" stroke-opacity=".2">
+      <rect x="384" y="384" width="1280" height="1280" rx="120"/>
+      <path d="M512 384V1664M640 384V1664M768 384V1664M896 384V1664M1152 384V1664M1280 384V1664M1408 384V1664M1536 384V1664M384 512H1664M384 768H1664M384 896H1664M384 1152H1664M384 1280H1664M384 1536H1664"/>
+    </g>
+    <path stroke-width="6.5" stroke-opacity=".34" d="M1024 384V1664M384 640H1664M384 1024H1664M384 1408H1664"/>
+    <path stroke-width="6" stroke-opacity=".3" d="M426.7 619v42M469.3 619v42M554.7 619v42M597.3 619v42M682.7 619v42M725.3 619v42M810.7 619v42M853.3 619v42M938.7 619v42M981.3 619v42M1066.7 619v42M1109.3 619v42M1194.7 619v42M1237.3 619v42M1322.7 619v42M1365.3 619v42M1450.7 619v42M1493.3 619v42M1578.7 619v42M1621.3 619v42M426.7 1003v42M469.3 1003v42M512 997v54M554.7 1003v42M597.3 1003v42M640 997v54M682.7 1003v42M725.3 1003v42M768 997v54M810.7 1003v42M853.3 1003v42M896 997v54M938.7 1003v42M981.3 1003v42M1066.7 1003v42M1109.3 1003v42M1152 997v54M1194.7 1003v42M1237.3 1003v42M1280 997v54M1322.7 1003v42M1365.3 1003v42M1408 997v54M1450.7 1003v42M1493.3 1003v42M1536 997v54M1578.7 1003v42M1621.3 1003v42M426.7 1387v42M469.3 1387v42M512 1381v54M554.7 1387v42M597.3 1387v42M640 1381v54M682.7 1387v42M725.3 1387v42M768 1381v54M810.7 1387v42M853.3 1387v42M896 1381v54M938.7 1387v42M981.3 1387v42M1066.7 1387v42M1109.3 1387v42M1152 1381v54M1194.7 1387v42M1237.3 1387v42M1280 1381v54M1322.7 1387v42M1365.3 1387v42M1408 1381v54M1450.7 1387v42M1493.3 1387v42M1536 1381v54M1578.7 1387v42M1621.3 1387v42M1004 426.7h40M1004 469.3h40M1000 512h48M1004 554.7h40M1004 597.3h40M1004 682.7h40M1004 725.3h40M1000 768h48M1004 810.7h40M1004 853.3h40M1000 896h48M1004 938.7h40M1004 981.3h40M1004 1066.7h40M1004 1109.3h40M1000 1152h48M1004 1194.7h40M1004 1237.3h40M1000 1280h48M1004 1322.7h40M1004 1365.3h40M1004 1450.7h40M1004 1493.3h40M1000 1536h48M1004 1578.7h40M1004 1621.3h40"/>
+  </g>
+  <g fill="none" stroke="#66717d" stroke-width="11">
+    <path d="M1551 799H1526.5V866H1551M1580 803L1609 832L1580 861M1625 772H1659.5V892H1625"/>
+    <path d="M422 1155H388.5V1277H422M437 1185L470 1217L437 1249M496 1182H521.5V1250H496"/>
+  </g>
+  <path fill="none" stroke="#9b7a28" stroke-width="11" d="M384 1463C482.3 1463 555.7 1333 654 1333C744.7 1333 812.3 1515 903 1515C979.5 1515 1036.5 1333 1113 1333C1179.3 1333 1228.7 1515 1295 1515C1361.3 1515 1410.7 1333 1477 1333C1545.5 1333 1596.5 1515 1665 1515"/>
+  <path fill="none" stroke="#4cb6c4" stroke-width="14" d="M384 1500C482.3 1500 555.7 1290 654 1290C744.7 1290 812.3 1557 903 1557C979.5 1557 1036.5 1290 1113 1290C1179.3 1290 1228.7 1557 1295 1557C1361.3 1557 1410.7 1290 1477 1290C1545.5 1290 1596.5 1557 1665 1557"/>
+  <path fill="none" stroke="#00e0fb" stroke-width="16" d="M384 733.5H512V547H640V733.5H768V547H896V733.5H1024V547H1152V733.5H1280V547H1408V733.5H1536V547H1664"/>
+  <g stroke-width="16">
+    <path fill="#00e5ff" fill-opacity=".18" fill-rule="evenodd" d="M603 911H646V831H855C922 831 969 872 969 932C969 972 948 1003 914 1017C955 1033 981 1066 981 1107C981 1173 930 1217 855 1217H646V1136H603ZM725 893H837C870 893 890 911 890 942C890 973 870 991 837 991H725ZM725 1053H842C880 1053 902 1072 902 1104C902 1136 880 1155 842 1155H725Z"/>
+    <path fill="none" stroke="#ffb000" d="M384 1024H603M638 911H603V1136H638M1390 911H1445V1136H1398M1445 1024H1664"/>
+    <g transform="translate(424.5)">
+      <path fill="url(#amber)" fill-rule="evenodd" transform="translate(-424.5)" d="M968 911H1070.5V831H1279.5C1346.5 831 1393.5 872 1393.5 932C1393.5 972 1372.5 1003 1338.5 1017C1379.5 1033 1405.5 1066 1405.5 1107C1405.5 1173 1354.5 1217 1279.5 1217H1070.5V1136H978C985 1105 980 1075 960 1050C945 1034 930 1023 914 1017C948 1003 969 972 969 932ZM1149.5 893H1261.5C1294.5 893 1314.5 911 1314.5 942C1314.5 973 1294.5 991 1261.5 991H1149.5ZM1149.5 1053H1266.5C1304.5 1053 1326.5 1072 1326.5 1104C1326.5 1136 1304.5 1155 1266.5 1155H1149.5Z"/>
+      <path fill="none" stroke="#ffb000" d="M540 911H646V831H855C922 831 969 872 969 932C969 972 948 1003 914 1017C955 1033 981 1066 981 1107C981 1173 930 1217 855 1217H646V1136H550M725 893H837C870 893 890 911 890 942C890 973 870 991 837 991H725ZM725 1053H842C880 1053 902 1072 902 1104C902 1136 880 1155 842 1155H725Z"/>
+    </g>
+    <path fill="none" stroke="#00e5ff" d="M646 919V831H855C922 831 969 872 969 932C969 972 948 1003 914 1017C955 1033 981 1066 981 1107C981 1173 930 1217 855 1217H646V1128M725 893H837C870 893 890 911 890 942C890 973 870 991 837 991H725ZM725 1053H842C880 1053 902 1072 902 1104C902 1136 880 1155 842 1155H725Z"/>
+  </g>
+  <g fill="none" stroke-width="9" stroke-linecap="round">
+    <path stroke="#00e5ff" d="M768 769.5V776.5M768 806.5V820.5M768 1225.5V1239.5M768 1265.5V1276.5M768 1303.5V1315.5M768 1342.5V1352.5M1280 769.5V776.5M1280 806.5V820.5"/>
+    <path stroke="#ffb000" d="M1280 1225.5V1239.5M1280 1265.5V1276.5M1280 1303.5V1315.5M1280 1342.5V1352.5M1024 769.5V776.5M1024 806.5V819.5M1024 844.5V860.5M1024 884.5V895.5M1024 1150.5V1161.5M1024 1183.5V1200.5M1024 1221.5V1239.5M1024 1265.5V1276.5M1024 1303.5V1315.5M1024 1342.5V1352.5"/>
+  </g>
+</svg>

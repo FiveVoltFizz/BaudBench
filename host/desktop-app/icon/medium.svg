@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2048 2048">
+  <!-- 64 to 128 px: fewer, heavier lines. Strokes land on whole pixels at 64 and 128 px. -->
+  <defs>
+    <linearGradient id="bezel" x2="1" y2="1"><stop offset=".1" stop-color="#626d78"/><stop offset=".9" stop-color="#28323c"/></linearGradient>
+    <linearGradient id="lip" x2="1" y2="1"><stop offset=".1" stop-color="#8a949c"/><stop offset=".9" stop-color="#4e5862"/></linearGradient>
+    <linearGradient id="screen" x2="1" y2="1"><stop offset=".1" stop-color="#2d3943"/><stop offset=".9" stop-color="#161e25"/></linearGradient>
+  </defs>
+  <rect x="192" y="192" width="1664" height="1664" rx="332" fill="url(#bezel)"/>
+  <rect x="240" y="240" width="1568" height="1568" rx="284" fill="url(#lip)"/>
+  <rect x="256" y="256" width="1536" height="1536" rx="268" fill="url(#screen)"/>
+  <path fill="none" stroke="#8296a8" stroke-opacity=".2" stroke-width="16" d="M632 352V1696M1016 352V1696M1400 352V1696M352 632H1696M352 1016H1696M352 1400H1696"/>
+  <path fill="none" stroke="#00e0fb" stroke-width="32" d="M352 656H496V464H752V656H1008V464H1264V656H1520V464H1696"/>
+  <path fill="none" stroke="#4cb6c4" stroke-width="32" d="M352 1600C450 1600 500 1392 608 1392C740 1392 780 1616 912 1616C1032 1616 1072 1392 1192 1392C1306 1392 1346 1616 1460 1616C1560 1616 1600 1504 1696 1414"/>
+  <g stroke-width="32" fill-rule="evenodd">
+    <path stroke="#00e5ff" fill="#1f5d6e" d="M432 784H752C872 784 944 832 944 912C944 968 912 1004 864 1020C932 1038 976 1080 976 1136C976 1216 896 1264 768 1264H432ZM560 880H728C784 880 816 896 816 928C816 960 784 976 728 976H560ZM560 1072H744C808 1072 840 1088 840 1120C840 1152 808 1168 744 1168H560Z"/>
+    <path transform="translate(640)" stroke="#ffb000" fill="#6a5324" d="M432 784H752C872 784 944 832 944 912C944 968 912 1004 864 1020C932 1038 976 1080 976 1136C976 1216 896 1264 768 1264H432ZM560 880H728C784 880 816 896 816 928C816 960 784 976 728 976H560ZM560 1072H744C808 1072 840 1088 840 1120C840 1152 808 1168 744 1168H560Z"/>
+  </g>
+</svg>

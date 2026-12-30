@@ -1,0 +1,13 @@
+# Its own workspace, so the app does not build a rasteriser.
+[workspace]
+
+[package]
+name = "bbench-icon"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+ico = "0.6"
+resvg = { version = "0.50", default-features = false }
