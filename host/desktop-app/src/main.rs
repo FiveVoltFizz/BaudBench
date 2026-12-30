@@ -8,6 +8,7 @@ mod plugins;
 mod serial;
 mod shot;
 mod start;
+mod titlebar;
 mod wifi;
 
 use eframe::egui;
@@ -34,12 +35,14 @@ fn main() -> eframe::Result {
         }
     };
     let native = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("BaudBench")
-            .with_app_id("org.baudbench.app")
-            .with_inner_size(options.size)
-            .with_min_inner_size([820.0, 520.0])
-            .with_icon(icon()),
+        viewport: titlebar::viewport(
+            egui::ViewportBuilder::default()
+                .with_title("BaudBench")
+                .with_app_id("org.baudbench.app")
+                .with_inner_size(options.size)
+                .with_min_inner_size([820.0, 520.0])
+                .with_icon(icon()),
+        ),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };

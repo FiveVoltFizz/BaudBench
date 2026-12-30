@@ -2,6 +2,7 @@ use crate::{
     commands::{self, Command, Palette},
     decode, panels, serial, shot,
     start::{Choice, Connect, primary},
+    titlebar::{self, TitleBar},
     wifi::{self, Wifi},
 };
 use bbench_ingest::{
@@ -53,6 +54,7 @@ struct Loaded {
 
 pub struct App {
     theme: Theme,
+    titlebar: TitleBar,
     gpu: bool,
     session: Arc<RwLock<Session>>,
     engine: Option<Engine>,
@@ -104,6 +106,7 @@ impl App {
         }
         let mut app = Self {
             theme,
+            titlebar: TitleBar::new(cc),
             gpu: cc.wgpu_render_state.is_some(),
             session: Default::default(),
             engine: None,
@@ -342,6 +345,8 @@ impl App {
             (s.sources.is_empty(), s.is_console_only())
         };
         let full = serial && !self.panels;
+        titlebar::drag(ui, ui.clip_rect());
+        ui.style_mut().interaction.selectable_labels = false;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let tool = |ui: &mut Ui, c: Command, on: bool, enabled: bool| {
@@ -352,9 +357,13 @@ impl App {
                 let hint = commands::shortcut(ui.ctx(), c).map_or(label.to_owned(), |s| format!("{label}  {s}"));
                 ui.add_enabled(enabled, b).on_hover_text(hint).clicked()
             };
-            ui.label(RichText::new("BaudBench").font(bold(15.5)));
+            // In a narrow window the words give way, so that every button stays in reach.
+            let room = ui.available_width() - titlebar::BUTTONS;
+            let tight = room < if live { 860.0 } else { 765.0 };
+            titlebar::wordmark(ui, &theme, !tight);
             ui.add_space(10.0);
-            if primary(ui, &theme, &format!("{}  Connect", icon::PLUGS_CONNECTED)).clicked() {
+            let connect = if tight { icon::PLUGS_CONNECTED.to_owned() } else { format!("{}  Connect", icon::PLUGS_CONNECTED) };
+            if primary(ui, &theme, &connect).on_hover_text("Connect").clicked() {
                 run = Some(Command::Connect);
             }
             for c in [Command::Open, Command::Save] {
@@ -397,13 +406,15 @@ impl App {
                 let at = self.incidents.2.iter().position(|i| self.view.selected == i.members.first().copied());
                 let worst = self.incidents.2.iter().map(|i| i.severity).max().unwrap();
                 let plural = if n == 1 { "incident" } else { "incidents" };
-                let text = at.map_or(format!("{n} {plural}"), |i| format!("{} of {n}", i + 1));
+                let all = if tight { n.to_string() } else { format!("{n} {plural}") };
+                let text = at.map_or(all, |i| format!("{} of {n}", i + 1));
                 ui.label(RichText::new(text).color(theme.severity(worst)));
                 if tool(ui, Command::NextIncident, false, true) {
                     run = Some(Command::NextIncident);
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.scope(|ui| titlebar::buttons(ui, &theme));
                 for c in [Command::Theme, Command::Palette] {
                     if tool(ui, c, false, true) {
                         run = Some(c);
@@ -672,8 +683,18 @@ impl eframe::App for App {
             }
         }
 
-        let bar = Frame::new().fill(self.theme.panel).inner_margin(Margin::symmetric(12, 0));
-        Panel::top("toolbar").exact_size(46.0).frame(bar).show(ui, |ui| run = run.or(self.toolbar(ui)));
+        let (height, mut left) = self.titlebar.measure(&ctx);
+        if self.options.shot.is_some() {
+            // The picture has no window buttons to make room for.
+            left = 0.0;
+        }
+        let right = if cfg!(target_os = "macos") { 12 } else { 0 };
+        let bar = Frame::new().fill(self.theme.panel).inner_margin(Margin {
+            left: left as i8 + if left > 0.0 { 20 } else { 12 },
+            right,
+            ..Margin::ZERO
+        });
+        Panel::top("toolbar").exact_size(height).frame(bar).show(ui, |ui| run = run.or(self.toolbar(ui)));
 
         let theme = self.theme.clone();
         let (mut attach, mut action) = (None, None);
@@ -730,6 +751,8 @@ impl eframe::App for App {
         if let Some(source) = action {
             self.overlay = Overlay::Wifi(Wifi::new(source));
         }
+
+        titlebar::edges(&ctx);
 
         match &mut self.overlay {
             Overlay::None => {}
