@@ -263,7 +263,7 @@ impl AnalogStore {
                 n += 1;
             }
         }
-        (n > 0).then(|| sum as f64 / n as f64 * self.scale + self.offset)
+        (n > 0).then_some(sum as f64 / n as f64 * self.scale + self.offset)
     }
     pub fn value_at(&self, t: Ns) -> Option<f64> {
         let i = self.segments.partition_point(|s| s.t0 <= t).checked_sub(1)?;
