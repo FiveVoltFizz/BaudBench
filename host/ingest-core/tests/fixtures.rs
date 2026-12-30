@@ -1,13 +1,6 @@
 //! The checked-in recordings are the contract between firmware, host and UI.
 
-use bbench_ingest::{
-    Ns, Session,
-    clock::Quality,
-    protocol::gap_reason,
-    record,
-    session::StreamData,
-    sim::{self, Role},
-};
+use bbench_ingest::{Ns, Session, clock::Quality, protocol::gap_reason, record, session::StreamData};
 use std::path::PathBuf;
 
 fn path(name: &str) -> PathBuf {
@@ -35,6 +28,7 @@ fn gpio(s: &Session, src: usize) -> (usize, &bbench_ingest::store::EdgeStore) {
 #[test]
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn fixtures_are_reproducible() {
+    use bbench_ingest::sim::{self, Role};
     let want = record::read(&path("brownout-bootloop.bbench")).unwrap().records;
     assert!(sim::generate("brownout-bootloop", &[Role::Board, Role::Logic], 1, 6.0).unwrap() == want, "run `bbench fixtures fixtures`");
 }

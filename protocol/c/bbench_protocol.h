@@ -62,7 +62,7 @@ static inline uint16_t bb_crc16(uint16_t crc, const uint8_t *p, size_t n) {
     while (n--) {
         crc ^= (uint16_t)((uint16_t)*p++ << 8);
         for (int i = 0; i < 8; i++)
-            crc = (uint16_t)((crc & 0x8000u) ? (crc << 1) ^ 0x1021u : crc << 1);
+            crc = (uint16_t)((crc & 0x8000u) ? ((uint32_t)crc << 1) ^ 0x1021u : (uint32_t)crc << 1);
     }
     return crc;
 }

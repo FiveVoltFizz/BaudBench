@@ -62,6 +62,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: esp-rs/xtensa-toolchain@v1.6
+        # GitHub limits how often its shared machines may ask anonymously.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           default: false
           buildtargets: esp32s3
