@@ -186,7 +186,7 @@ impl App {
             Ok((s, damage)) => {
                 self.reset();
                 self.title = name;
-                self.view.fit(&s);
+                self.view.fit(&s, false);
                 self.view.finish_animation();
                 self.session = Arc::new(RwLock::new(s));
                 if let Some(d) = damage {
@@ -241,8 +241,9 @@ impl App {
                 drop(s);
                 self.reset();
             }
-            Command::Follow => self.view.follow = self.engine.is_some() && !self.view.follow,
-            Command::Fit => self.view.fit(&s),
+            Command::Follow if self.engine.is_some() => self.view.toggle_live(),
+            Command::Follow => {}
+            Command::Fit => self.view.fit(&s, self.engine.is_some()),
             Command::ZoomIn => self.view.zoom(2.0, mid),
             Command::ZoomOut => self.view.zoom(0.5, mid),
             Command::ZoomToCursors => {
@@ -338,18 +339,21 @@ impl App {
             }
             ui.add_space(8.0);
             if live {
-                let on = self.view.follow;
+                let on = self.view.scrolls_live();
                 let text = RichText::new(format!("{}  {}", icon::BROADCAST, if on { "Live" } else { "Go live" })).color(if on {
                     theme.ok
                 } else {
                     theme.text
                 });
-                if ui.button(text).on_hover_text("Follow live data  Space").clicked() {
+                if ui.button(text).on_hover_text("Scroll with the newest data  Space").clicked() {
                     run = Some(Command::Follow);
                 }
             }
-            for (c, on) in [(Command::Fit, false), (Command::ZoomToCursors, false), (Command::RailScale, self.view.rails == RailScale::Fit)]
-            {
+            for (c, on) in [
+                (Command::Fit, self.view.follows_whole()),
+                (Command::ZoomToCursors, false),
+                (Command::RailScale, self.view.rails == RailScale::Fit),
+            ] {
                 if full {
                     break;
                 }

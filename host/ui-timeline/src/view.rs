@@ -20,6 +20,10 @@ pub struct View {
     target: Option<(f64, f64)>,
     /// Keep the newest data at the right edge.
     pub follow: bool,
+    /// While following, keep the start on screen as well.
+    whole: bool,
+    /// How much recent time the live view shows: the last zoom used in it.
+    recent: f64,
     pub cursors: [Option<Ns>; 2],
     /// Time under the pointer, in whichever panel it is.
     pub hover: Option<Ns>,
@@ -41,6 +45,8 @@ impl Default for View {
             t1: 5e9,
             target: None,
             follow: false,
+            whole: false,
+            recent: 5e9,
             cursors: [None; 2],
             hover: None,
             selected: None,
@@ -59,17 +65,35 @@ impl View {
     }
 
     pub fn jump(&mut self, t0: f64, t1: f64) {
-        (self.t0, self.t1, self.target) = (t0, t1.max(t0 + MIN_SPAN), None);
+        (self.t0, self.t1, self.target, self.whole) = (t0, t1.max(t0 + MIN_SPAN), None, false);
     }
 
     /// Glide to a range, so the eye keeps its place.
     pub fn go(&mut self, t0: f64, t1: f64) {
-        self.follow = false;
+        (self.follow, self.whole) = (false, false);
         self.target = Some((t0, t1.max(t0 + MIN_SPAN)));
     }
 
-    pub fn fit(&mut self, s: &Session) {
-        self.go(-0.01 * s.end as f64, (s.end as f64 * 1.01).max(1e6));
+    /// Show the whole session, and with `live` keep doing so as it grows.
+    pub fn fit(&mut self, s: &Session, live: bool) {
+        let (a, b) = Self::whole_range(s.end);
+        self.go(a, b);
+        (self.follow, self.whole) = (live, live);
+    }
+    fn whole_range(end: Ns) -> (f64, f64) {
+        (-0.01 * end as f64, (end as f64 * 1.01).max(1e6))
+    }
+    /// Scroll along with the newest data, showing only recent time. Pauses if already doing so.
+    pub fn toggle_live(&mut self) {
+        self.follow = !self.scrolls_live();
+        (self.whole, self.target) = (false, None);
+    }
+    pub fn scrolls_live(&self) -> bool {
+        self.follow && !self.whole
+    }
+    /// The whole session is on screen and stays there while it grows.
+    pub fn follows_whole(&self) -> bool {
+        self.follow && self.whole
     }
 
     /// Bring a moment on screen without changing the zoom, only if it is off screen.
@@ -82,23 +106,45 @@ impl View {
 
     pub fn zoom(&mut self, factor: f64, around: f64) {
         self.target = None;
+        if std::mem::take(&mut self.whole) {
+            // Someone looking at everything zooms into what is under the pointer.
+            self.follow = false;
+        }
         let span = (self.span() / factor).clamp(MIN_SPAN, 1e14);
         // While following, the newest edge is the fixed point.
         let f = if self.follow { 1.0 } else { (around - self.t0) / self.span() };
         let pivot = self.t0 + f * self.span();
         (self.t0, self.t1) = (pivot - f * span, pivot + (1.0 - f) * span);
+        if self.follow {
+            self.recent = span;
+        }
     }
 
     pub fn pan(&mut self, by: f64) {
-        (self.follow, self.target) = (false, None);
+        (self.follow, self.whole, self.target) = (false, false, None);
         self.t0 += by;
         self.t1 += by;
     }
 
     /// Advance animation and following. Returns true while something still moves.
     pub fn tick(&mut self, dt: f32, end: Ns) -> bool {
-        if self.follow {
-            let span = self.span();
+        if self.follows_whole() {
+            let (a, b) = Self::whole_range(end);
+            let Some((a0, b0)) = self.target else {
+                (self.t0, self.t1) = (a, b);
+                return true;
+            };
+            // Move along with the goal, or the glide would never catch up with it.
+            self.t0 += a - a0;
+            self.t1 += b - b0;
+            self.target = Some((a, b));
+        } else if self.follow {
+            // Ease into the live width, keeping the newest data in place.
+            let mut span = self.span();
+            span += (self.recent - span) * (1.0 - (-dt as f64 * 16.0).exp());
+            if (span - self.recent).abs() < self.recent * 0.002 {
+                span = self.recent;
+            }
             (self.t0, self.t1) = (end as f64 - span * 0.97, end as f64 + span * 0.03);
             return true;
         }
@@ -107,15 +153,15 @@ impl View {
         self.t0 += (a - self.t0) * k;
         self.t1 += (b - self.t1) * k;
         if (self.t0 - a).abs().max((self.t1 - b).abs()) < (b - a) * 0.002 {
-            self.jump(a, b);
-            return false;
+            (self.t0, self.t1, self.target) = (a, b, None);
+            return self.follow;
         }
         true
     }
 
     pub fn finish_animation(&mut self) {
         if let Some((a, b)) = self.target.take() {
-            self.jump(a, b);
+            (self.t0, self.t1) = (a, b);
         }
     }
 
@@ -161,6 +207,65 @@ mod tests {
         assert_eq!(clock_text(1_490_202_350, 1000.0), "1.490 202");
         assert_eq!(clock_text(-5_000_000, 1e6), "−0.005");
         assert_eq!(clock_text(12, 1.0), "0.000 000 012");
+    }
+
+    #[test]
+    fn the_whole_session_stays_in_view_while_it_grows() {
+        let mut s = Session { end: 4_000_000_000, ..Default::default() };
+        let mut v = View::default();
+        v.jump(1e9, 2e9);
+        v.fit(&s, true);
+        let grow = |v: &mut View, s: &mut Session, frames: usize| {
+            for _ in 0..frames {
+                s.end += 16_000_000;
+                assert!(v.tick(0.016, s.end));
+            }
+        };
+        let shows_all = |v: &View, s: &Session| v.t0 <= 0.0 && v.t1 >= s.end as f64 && v.t1 < s.end as f64 * 1.03;
+        grow(&mut v, &mut s, 60);
+        assert!(shows_all(&v, &s) && v.target.is_none(), "it arrives within a second, although the end moves");
+        grow(&mut v, &mut s, 2000);
+        assert!(shows_all(&v, &s));
+
+        // Pausing and resuming keeps the mode.
+        v.follow = false;
+        s.end *= 2;
+        v.tick(0.016, s.end);
+        assert!(!shows_all(&v, &s));
+        v.follow = true;
+        v.tick(0.016, s.end);
+        assert!(shows_all(&v, &s));
+
+        // Zooming in is about one place, which then has to stay put.
+        v.zoom(4.0, 5e9);
+        let at = (v.t0, v.t1);
+        s.end += 1_000_000_000;
+        assert!(!v.tick(0.016, s.end) && at == (v.t0, v.t1) && v.t0 < 5e9 && v.t1 > 5e9);
+
+        // Live is a view of its own: only recent data, scrolling.
+        v.fit(&s, true);
+        grow(&mut v, &mut s, 60);
+        v.toggle_live();
+        assert!(v.scrolls_live() && !v.follows_whole());
+        grow(&mut v, &mut s, 60);
+        let before = v.t0;
+        grow(&mut v, &mut s, 60);
+        assert!((v.span() - 5e9).abs() < 1.0 && v.t0 > before + 9e8 && v.t1 > s.end as f64);
+
+        // It remembers its own zoom, whatever was looked at in between.
+        v.zoom(5.0, 0.0);
+        v.fit(&s, true);
+        grow(&mut v, &mut s, 60);
+        v.toggle_live();
+        grow(&mut v, &mut s, 60);
+        assert!((v.span() - 1e9).abs() < 1.0);
+        v.toggle_live();
+        assert!(!v.follow && !v.tick(0.016, s.end), "a second press pauses");
+
+        // A recording does not grow.
+        v.fit(&s, false);
+        v.finish_animation();
+        assert!(!v.follow && !v.tick(0.016, s.end) && shows_all(&v, &s));
     }
 
     #[test]

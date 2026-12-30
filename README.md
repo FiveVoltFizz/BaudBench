@@ -87,8 +87,8 @@ only those you trust.
 |---|---|
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | Connect, open or save |
 | `N` / `P` | Next or previous incident |
-| `F` | Show the whole session |
-| `Space` | Follow live data |
+| `F` | Show the whole session, and keep it in view while it grows |
+| `Space` | Live: scroll with the newest data, or pause |
 | `[` / `]` | Jump to the previous or next edge |
 | `Y` | Fit each rail to its lane |
 | `Ctrl+K` | Find any command |
