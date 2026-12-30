@@ -1,0 +1,67 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev libxkbcommon-dev libwayland-dev
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  generated:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo run -p bbench-protocol --features std --bin bbench-protogen --locked
+      - run: git diff --exit-code -- protocol
+
+  rp2040:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fw/targets/rp2040
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target thumbv6m-none-eabi,thumbv8m.main-none-eabihf && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fw/targets/rp2040
+      - run: cargo build --release --locked
+      - run: cargo build --release --locked --no-default-features --features rp2350 --target thumbv8m.main-none-eabihf
+
+  esp32s3:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fw/targets/esp32s3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: esp-rs/xtensa-toolchain@v1.6
+        with:
+          default: false
+          buildtargets: esp32s3
+          ldproxy: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fw/targets/esp32s3
+      - run: cargo build --release --locked
+      - run: cargo build --release --locked --features uart-link
