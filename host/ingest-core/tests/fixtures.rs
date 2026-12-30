@@ -130,14 +130,6 @@ fn every_lost_byte_is_accounted_for() {
 fn live_engine_saves_what_it_showed() {
     let mut e = bbench_ingest::Engine::new().unwrap();
     e.connect("sim://healthy-boot").unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(1200));
-    let out = std::env::temp_dir().join(format!("bbench-live-{}.bbench", std::process::id()));
-    e.save(&out).unwrap();
-    let saved = Session::from_records(&record::read(&out).unwrap().records);
-    std::fs::remove_file(&out).unwrap();
-    let live = e.session.read().unwrap();
-    assert!(matches!(saved.sources[0].clock.quality(), Quality::Synced { .. }));
-    assert_eq!(saved.sources[0].streams.len(), live.sources[0].streams.len());
     let lines = |s: &Session| {
         s.sources[0]
             .streams
@@ -145,6 +137,25 @@ fn live_engine_saves_what_it_showed() {
             .filter_map(|s| if let StreamData::Uart(u) = &s.data { Some(u.lines.len()) } else { None })
             .sum::<usize>()
     };
+    let synced = |s: &Session| matches!(s.sources[0].clock.quality(), Quality::Synced { .. });
+    // About a second, but a busy computer may need longer.
+    let start = std::time::Instant::now();
+    loop {
+        let s = e.session.read().unwrap();
+        if !s.sources.is_empty() && synced(&s) && lines(&s) > 5 {
+            break;
+        }
+        drop(s);
+        assert!(start.elapsed().as_secs() < 20, "the simulated probe never got going");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let out = std::env::temp_dir().join(format!("bbench-live-{}.bbench", std::process::id()));
+    e.save(&out).unwrap();
+    let saved = Session::from_records(&record::read(&out).unwrap().records);
+    std::fs::remove_file(&out).unwrap();
+    let live = e.session.read().unwrap();
+    assert!(synced(&saved));
+    assert_eq!(saved.sources[0].streams.len(), live.sources[0].streams.len());
     assert!(lines(&saved) > 5);
 }
 
