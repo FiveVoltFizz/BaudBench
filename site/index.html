@@ -16,15 +16,18 @@
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
 <link rel="preload" href="fonts/IBMPlexSans-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="style.css">
-<script src="trace.js" defer></script>
-<script src="scope.js" defer></script>
+<link rel="stylesheet" href="style.css?v=3">
+<script src="trace.js?v=3" defer></script>
+<script src="scope.js?v=3" defer></script>
+<script src="buses.js?v=3" defer></script>
+<script src="decode.js?v=3" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
   <a class="brand" href="/"><img src="mark.svg?v=2" alt="" width="34" height="34">BaudBench</a>
   <nav aria-label="Main">
+    <a href="#buses">Buses</a>
     <a href="#bring-up">Bring-up</a>
     <a href="#hardware">Hardware</a>
     <a href="https://github.com/FiveVoltFizz/BaudBench">GitHub</a>
@@ -33,39 +36,71 @@
 </header>
 
 <main id="main">
-<section class="hero">
-  <div class="intro">
-    <h1>See what your board did, in the order it happened.</h1>
-    <div class="pitch">
-      <p>BaudBench puts serial logs, logic edges and power rails on one clock, then traces each fault back to what set it off.</p>
-      <p class="actions"><a class="button" href="#get">Download for macOS</a><a class="button quiet" href="https://github.com/FiveVoltFizz/BaudBench">View the source</a></p>
-    </div>
-  </div>
-
-  <div class="scope" id="scope">
-    <canvas role="img" aria-label="A recording of a board that boots five times in six seconds. Its 3.3 volt rail sags to 2.51 volts, reset follows 212 microseconds later, and the brownout message is printed 53.5 milliseconds after that."></canvas>
-    <div class="scope-foot">
-      <div class="zoom" role="group" aria-label="Zoom">
-        <button type="button" data-view="0" aria-pressed="true">Five boots <span>6 s</span></button>
-        <button type="button" data-view="1" aria-pressed="false">One reboot <span>72 ms</span></button>
-        <button type="button" data-view="2" aria-pressed="false">The cause <span>2 ms</span></button>
+<section class="hero" id="scope">
+  <div class="stage">
+    <div class="captions">
+      <div class="caption">
+        <h1>See what your board did, in the order it happened.</h1>
+        <div>
+          <p>BaudBench puts serial logs, logic edges and power rails on one clock, then traces each fault back to what set it off.</p>
+          <p class="actions"><a class="button" href="#get">Download for macOS</a><a class="button quiet" href="https://github.com/FiveVoltFizz/BaudBench">View the source</a></p>
+        </div>
       </div>
-      <p id="scope-note" aria-live="polite">The log says the board keeps rebooting. It doesn’t say why.</p>
+      <div class="caption">
+        <h2>The 3.3 V rail dips. The log only hears about it 53.5 ms later.</h2>
+        <p>This is one of those reboots, up close. The gold line is BaudBench at work: it ties each fault to the one that set it off.</p>
+      </div>
+      <div class="caption">
+        <h2>Wi-Fi switches on, the rail sags, and 212 µs later the chip resets.</h2>
+        <p>The log said “brownout”. The rail says 2.51 V, right as the radio starts. So look at the supply, not the firmware.</p>
+      </div>
+    </div>
+    <canvas role="img" aria-label="A recording of a board that boots five times in six seconds. Its 3.3 volt rail sags to 2.51 volts, reset follows 212 microseconds later, and the brownout message is printed 53.5 milliseconds after that."></canvas>
+    <div class="timebase">
+      <div class="steps" role="group" aria-label="Zoom">
+        <button type="button" aria-pressed="true">Five boots</button>
+        <button type="button" aria-pressed="false">One reboot</button>
+        <button type="button" aria-pressed="false">The cause</button>
+      </div>
+      <p class="span" aria-hidden="true"><span id="zoom">1×</span> <b id="span">6.07 s</b></p>
     </div>
   </div>
 </section>
 
-<section class="wide" aria-labelledby="chain">
-  <div class="split">
+<section class="wrap window" aria-labelledby="chain">
+  <div class="lead">
     <h2 id="chain">You shouldn’t have to line up three windows by eye.</h2>
-    <p>A terminal has the log, a logic analyzer has the edges and a scope has the rail, each with its own idea of when. BaudBench finds rail sags, resets, stuck buses, boot loops and alarming log lines as they happen, and links the ones that follow from each other. Press <kbd>N</kbd> to step from fault to fault.</p>
+    <p>A terminal has the log, a logic analyzer has the edges and a scope has the rail, each with its own idea of when. BaudBench finds rail sags, resets, stuck buses, boot loops and alarming log lines as they happen, and links the ones that follow from each other.</p>
   </div>
   <figure class="shot">
     <picture><source srcset="img/app.avif" type="image/avif"><img src="img/app.png" width="1600" height="1000" loading="lazy" alt="The BaudBench window. A gold line on the timeline runs from a sag on VDD_3V3, to the reset 212 microseconds later, to the brownout message on the console."></picture>
   </figure>
+  <dl class="keys">
+    <div><dt><kbd>N</kbd></dt><dd>Step to the next fault</dd></div>
+    <div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Jump from edge to edge</dd></div>
+    <div><dt><kbd>F</kbd></dt><dd>See the whole session</dd></div>
+    <div><dt><kbd>Space</kbd></dt><dd>Follow it live</dd></div>
+  </dl>
 </section>
 
-<section id="bring-up" class="bringup" aria-labelledby="bu">
+<section class="decoder" id="buses" aria-labelledby="bytes">
+  <div class="wrap lead">
+    <h2 id="bytes">Read the bytes, not the edges.</h2>
+    <p>SPI, I²C, UART and Ethernet management buses are decoded right under the lines they came from, live or in a recording. BaudBench measures the baud rate and SPI mode for you, or takes yours.</p>
+  </div>
+  <div class="wrap controls">
+    <div class="steps" id="bus" role="group" aria-label="Bus"></div>
+    <div class="steps" id="base" role="group" aria-label="Show bytes as"></div>
+  </div>
+  <canvas id="decode" role="img" aria-label="Logic edges of one bus transfer, with the decoded bytes under them."></canvas>
+  <div class="wrap">
+    <div id="readout"></div>
+    <p id="about" aria-live="polite"></p>
+    <p class="fine">Recorded from the simulated board “Four buses at once”. Decoding is in the source today and comes with the next download. <a href="https://github.com/FiveVoltFizz/BaudBench/blob/main/docs/decoding.md">Read the decoding guide</a></p>
+  </div>
+</section>
+
+<section id="bring-up" class="wrap bringup" aria-labelledby="bu">
   <h2 id="bu">From first power to a week on the bench</h2>
   <ol>
     <li style="--c:var(--rail)">
@@ -92,18 +127,20 @@
   </ol>
 </section>
 
-<section class="wide" aria-labelledby="console">
-  <div class="split">
-    <h2 id="console">Some days you only need a serial console.</h2>
+<section class="serial" aria-labelledby="ser">
+  <div>
+    <h2 id="ser">Some days you only need a serial console.</h2>
     <p>Plug in any USB-UART adapter and read the log full-window, with timestamps, filters, tinted warnings and errors, and a line to type on. When the log stops being enough, press <kbd>T</kbd> and the timeline is there.</p>
   </div>
   <figure class="shot"><picture><source srcset="img/serial.avif" type="image/avif"><img src="img/serial.png" width="1600" height="853" loading="lazy" alt="A full-window serial console with an ESP32-S3 boot log. Warnings are tinted orange and an SD card error red."></picture></figure>
 </section>
 
-<section id="hardware" class="hardware" aria-labelledby="hw">
-  <div>
+<section id="hardware" class="wrap hardware" aria-labelledby="hw">
+  <div class="lead">
     <h2 id="hw">Use what’s already on your bench</h2>
     <p>A $5 microcontroller board becomes a probe for consoles, logic and rails. Bring your logic analyzer along, too. Probe firmware only listens: it never drives a line on your board.</p>
+  </div>
+  <div>
     <table>
       <thead><tr><th scope="col">Source</th><th scope="col">What you get</th></tr></thead>
       <tbody>
@@ -119,21 +156,26 @@
     <p class="fine">This is an alpha. These sources have been tested with simulated devices, not yet on real hardware. <a href="https://github.com/FiveVoltFizz/BaudBench/issues">Tell us what happens on yours.</a></p>
   </div>
   <div class="own">
+    <div>
     <h3>Not on the list? Print JSON.</h3>
     <p>A plugin is a script that prints one object per line. Your readings land on the same timeline, in their own unit. A microcontroller can print the same lines straight over serial.</p>
-    <figure class="shot"><picture><source srcset="img/plugin.avif" type="image/avif"><img src="img/plugin.png" width="1600" height="956" loading="lazy" alt="A plugin’s fan speed in rpm and its alarm line, next to the rails and logic of a board."></picture></figure>
     <pre><code>{&quot;hello&quot;: {&quot;name&quot;: &quot;Motor rig&quot;, &quot;streams&quot;: [{&quot;kind&quot;: &quot;analog&quot;, &quot;name&quot;: &quot;SPEED&quot;, &quot;unit&quot;: &quot;rpm&quot;, &quot;min&quot;: 0, &quot;max&quot;: 6000}]}}
 {&quot;stream&quot;: &quot;SPEED&quot;, &quot;value&quot;: 1500}
 {&quot;stream&quot;: &quot;SPEED&quot;, &quot;value&quot;: 1512}</code></pre>
     <p><a href="https://github.com/FiveVoltFizz/BaudBench/blob/main/docs/plugins.md">Read the plugin guide</a></p>
+    </div>
+    <figure class="shot"><picture><source srcset="img/plugin.avif" type="image/avif"><img src="img/plugin.png" width="1600" height="956" loading="lazy" alt="A plugin’s fan speed in rpm and its alarm line, next to the rails and logic of a board."></picture></figure>
   </div>
 </section>
 
 <section id="get" class="get" aria-labelledby="dl">
+  <svg viewBox="0 0 1120 180" preserveAspectRatio="xMinYMax slice" aria-hidden="true"><path pathLength="1" d="M0 170H40l2 -150l7 -9l5 159H102l2 -150l7 -9l5 159H164l2 -150l7 -9l5 159H226l2 -150l7 -9l5 159H288l2 -150l7 -9l5 159H350l2 -150l7 -9l5 159H412l2 -150l7 -9l5 159H474l2 -150l7 -9l5 159H536l2 -150l7 -9l5 159H598l2 -150l7 -9l5 159H660l2 -150l7 -9l5 159H722l2 -150l7 -9l5 159H784l2 -150l7 -9l5 159H846l2 -150l7 -9l5 159H908l2 -150l7 -9l5 159H970l2 -150l7 -9l5 159H1032l2 -150l7 -9l5 159H1120"/></svg>
+  <div>
   <h2 id="dl">Try it without any hardware</h2>
-  <p>BaudBench comes with simulated boards that brown out, hang and short on purpose. Find out what’s wrong with them.</p>
+  <p>BaudBench comes with simulated boards that brown out, hang and short on purpose. This is the core rail of one of them. Can you find out what’s wrong with it?</p>
   <p class="actions"><a class="button" href="https://github.com/FiveVoltFizz/BaudBench/releases/download/v0.0.2-alpha/BaudBench-0.0.2-alpha-macos.dmg">Download 0.0.2-alpha for macOS</a></p>
   <p class="fine">macOS 11 or later, Apple silicon and Intel, 17 MB. Apple hasn’t notarized this alpha, so <a href="https://github.com/FiveVoltFizz/BaudBench/blob/main/docs/setup.md#macos">allow it once</a> in System Settings. Windows and Linux are untested so far, but you can <a href="https://github.com/FiveVoltFizz/BaudBench#readme">build from source</a>.</p>
+  </div>
 </section>
 </main>
 
