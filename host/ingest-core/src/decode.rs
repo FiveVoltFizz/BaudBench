@@ -602,7 +602,7 @@ impl Clocked for Mii {
         }
     }
     fn clock_hz(&self) -> Option<f64> {
-        (self.period > 0).then(|| 1e9 / self.period as f64)
+        (self.period > 0).then_some(1e9 / self.period as f64)
     }
 }
 
