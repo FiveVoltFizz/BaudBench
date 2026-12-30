@@ -180,3 +180,28 @@ fn a_probe_on_a_cable_joins_a_network() {
     std::fs::remove_file(&out).unwrap();
     assert!(![&b"not-a-secret"[..], b"missing"].iter().any(|s| raw.windows(s.len()).any(|w| w == *s)));
 }
+
+/// Each session writes to a file of its own, even if many start at the same moment.
+#[test]
+fn sessions_never_share_a_file() {
+    let start = std::sync::Barrier::new(16);
+    for round in 0..20 {
+        std::thread::scope(|s| {
+            for i in 0..16 {
+                let start = &start;
+                s.spawn(move || {
+                    start.wait();
+                    let e = bbench_ingest::Engine::new().unwrap();
+                    start.wait();
+                    e.marker(i, format!("mine {i}"));
+                    let out = std::env::temp_dir().join(format!("bbench-own-{}-{round}-{i}.bbench", std::process::id()));
+                    e.save(&out).unwrap();
+                    start.wait(); // until all have saved, as dropping deletes the file
+                    let saved = record::read(&out).unwrap();
+                    std::fs::remove_file(&out).unwrap();
+                    assert_eq!(saved.records, [record::Record::Marker { t_ns: i, text: format!("mine {i}") }]);
+                });
+            }
+        });
+    }
+}

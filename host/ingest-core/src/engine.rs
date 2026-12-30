@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, RwLock,
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
     },
     time::{Duration, Instant},
 };
@@ -42,7 +42,10 @@ impl Engine {
         let dir = std::env::temp_dir().join("baudbench");
         std::fs::create_dir_all(&dir)?;
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        let spool = dir.join(format!("session-{}-{stamp}.bbench", std::process::id()));
+        // The clock alone is too coarse to tell two sessions of one process apart.
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, Relaxed);
+        let spool = dir.join(format!("session-{}-{stamp}-{n}.bbench", std::process::id()));
         let mut file = record::Writer::create(&spool)?;
         let session = Arc::new(RwLock::new(Session::default()));
         let (tx, rx): (_, Receiver<Msg>) = unbounded();
