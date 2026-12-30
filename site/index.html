@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BaudBench: serial, logic and power on one timeline</title>
+<meta name="description" content="An open-source desktop app for board bring-up and debugging. BaudBench puts serial logs, logic edges and power rails on one clock, and traces each fault back to its cause.">
+<meta name="theme-color" content="#100d15">
+<link rel="canonical" href="https://baudbench.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://baudbench.com/">
+<meta property="og:title" content="BaudBench: see what your board did, in the order it happened">
+<meta property="og:description" content="Serial, logic and power on one timeline. Open source.">
+<meta property="og:image" content="https://baudbench.com/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/IBMPlexSans-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="trace.js" defer></script>
+<script src="scope.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="mark.svg" alt="" width="34" height="34">BaudBench</a>
+  <nav aria-label="Main">
+    <a href="#bring-up">Bring-up</a>
+    <a href="#hardware">Hardware</a>
+    <a href="https://github.com/FiveVoltFizz/BaudBench">GitHub</a>
+    <a class="button small" href="#get">Download</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero">
+  <div class="intro">
+    <h1>See what your board did, in the order it happened.</h1>
+    <div class="pitch">
+      <p>BaudBench puts serial logs, logic edges and power rails on one clock, then traces each fault back to what set it off.</p>
+      <p class="actions"><a class="button" href="#get">Download for macOS</a><a class="button quiet" href="https://github.com/FiveVoltFizz/BaudBench">View the source</a></p>
+    </div>
+  </div>
+
+  <div class="scope" id="scope">
+    <canvas role="img" aria-label="A recording of a board that boots five times in six seconds. Its 3.3 volt rail sags to 2.51 volts, reset follows 212 microseconds later, and the brownout message is printed 53.5 milliseconds after that."></canvas>
+    <div class="scope-foot">
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button type="button" data-view="0" aria-pressed="true">Five boots <span>6 s</span></button>
+        <button type="button" data-view="1" aria-pressed="false">One reboot <span>72 ms</span></button>
+        <button type="button" data-view="2" aria-pressed="false">The cause <span>2 ms</span></button>
+      </div>
+      <p id="scope-note" aria-live="polite">The log says the board keeps rebooting. It doesn’t say why.</p>
+    </div>
+  </div>
+</section>
+
+<section class="wide" aria-labelledby="chain">
+  <div class="split">
+    <h2 id="chain">You shouldn’t have to line up three windows by eye.</h2>
+    <p>A terminal has the log, a logic analyzer has the edges and a scope has the rail, each with its own idea of when. BaudBench finds rail sags, resets, stuck buses, boot loops and alarming log lines as they happen, and links the ones that follow from each other. Press <kbd>N</kbd> to step from fault to fault.</p>
+  </div>
+  <figure class="shot">
+    <picture><source srcset="img/app.avif" type="image/avif"><img src="img/app.png" width="1600" height="1000" loading="lazy" alt="The BaudBench window. A gold line on the timeline runs from a sag on VDD_3V3, to the reset 212 microseconds later, to the brownout message on the console."></picture>
+  </figure>
+</section>
+
+<section id="bring-up" class="bringup" aria-labelledby="bu">
+  <h2 id="bu">From first power to a week on the bench</h2>
+  <ol>
+    <li style="--c:var(--rail)">
+      <div class="say">
+        <h3>Do the rails come up?</h3>
+        <p>First power-on, and nothing on the console. The core regulator starts, trips and starts again, 17 times in two seconds. A meter shows 0 V. BaudBench shows the attempts and tells you to look for a short.</p>
+      </div>
+      <figure class="shot"><picture><source media="(max-width:640px)" srcset="img/rail-card.avif" type="image/avif"><source media="(max-width:640px)" srcset="img/rail-card.png"><source srcset="img/rail.avif" type="image/avif"><img src="img/rail.png" width="1708" height="566" loading="lazy" alt="VCORE_1V2 never starts: 17 start attempts, one every 110 ms, typical of a regulator in overcurrent hiccup."></picture></figure>
+    </li>
+    <li style="--c:var(--logic)">
+      <div class="say">
+        <h3>Do the parts talk?</h3>
+        <p>The driver reports an I²C timeout. The bus had already been stuck for 99.8 ms by then: a sensor stopped halfway through a transfer and still holds SDA low. So start with the sensor and its reset, not the driver.</p>
+      </div>
+      <figure class="shot"><picture><source media="(max-width:640px)" srcset="img/bus-card.avif" type="image/avif"><source media="(max-width:640px)" srcset="img/bus-card.png"><source srcset="img/bus.avif" type="image/avif"><img src="img/bus.png" width="1708" height="940" loading="lazy" alt="SDA stuck low, followed 99.8 ms later by the message: i2c transaction timeout on bus 0, address 0x48."></picture></figure>
+    </li>
+    <li style="--c:var(--gold)">
+      <div class="say">
+        <h3>Does it stay up?</h3>
+        <p>Leave it running overnight. Everything is written to disk as it arrives, so a crash doesn’t take the evidence with it. If a link falls behind, the missing stretch is hatched on every lane it touched. So a flat trace means a quiet signal, not missing data.</p>
+      </div>
+      <figure class="shot"><picture><source srcset="img/gap.avif" type="image/avif"><img src="img/gap.png" width="1708" height="838" loading="lazy" alt="Hatched red areas across the timeline mark where data was lost. The app warns that a fault inside them would not show up."></picture></figure>
+    </li>
+  </ol>
+</section>
+
+<section class="wide" aria-labelledby="console">
+  <div class="split">
+    <h2 id="console">Some days you only need a serial console.</h2>
+    <p>Plug in any USB-UART adapter and read the log full-window, with timestamps, filters, tinted warnings and errors, and a line to type on. When the log stops being enough, press <kbd>T</kbd> and the timeline is there.</p>
+  </div>
+  <figure class="shot"><picture><source srcset="img/serial.avif" type="image/avif"><img src="img/serial.png" width="1600" height="853" loading="lazy" alt="A full-window serial console with an ESP32-S3 boot log. Warnings are tinted orange and an SD card error red."></picture></figure>
+</section>
+
+<section id="hardware" class="hardware" aria-labelledby="hw">
+  <div>
+    <h2 id="hw">Use what’s already on your bench</h2>
+    <p>A $5 microcontroller board becomes a probe for consoles, logic and rails. Bring your logic analyzer along, too. Probe firmware only listens: it never drives a line on your board.</p>
+    <table>
+      <thead><tr><th scope="col">Source</th><th scope="col">What you get</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Any USB-UART adapter</th><td>Serial console</td></tr>
+        <tr><th scope="row">RP2040 or RP2350</th><td>2 consoles, 8 lines at 1 MS/s, 4 rails at 5 kS/s</td></tr>
+        <tr><th scope="row">ESP32-S3, USB or Wi-Fi</th><td>2 consoles, 8 lines, 4 rails at 2 kS/s</td></tr>
+        <tr><th scope="row">24 MHz 8-channel analyzers</th><td>8 lines at up to 24 MS/s, through sigrok</td></tr>
+        <tr><th scope="row">Digilent Digital Discovery</th><td>Up to 32 lines, 8 of them at 20 MS/s</td></tr>
+        <tr><th scope="row">Digilent Analog Discovery</th><td>Analog inputs</td></tr>
+        <tr><th scope="row">Rigol scopes on the network</th><td>What’s on the screen, up to 4 channels</td></tr>
+      </tbody>
+    </table>
+    <p class="fine">This is an alpha. These sources have been tested with simulated devices, not yet on real hardware. <a href="https://github.com/FiveVoltFizz/BaudBench/issues">Tell us what happens on yours.</a></p>
+  </div>
+  <div class="own">
+    <h3>Not on the list? Print JSON.</h3>
+    <p>A plugin is a script that prints one object per line. Your readings land on the same timeline, in their own unit. A microcontroller can print the same lines straight over serial.</p>
+    <figure class="shot"><picture><source srcset="img/plugin.avif" type="image/avif"><img src="img/plugin.png" width="1600" height="956" loading="lazy" alt="A plugin’s fan speed in rpm and its alarm line, next to the rails and logic of a board."></picture></figure>
+    <pre><code>{&quot;hello&quot;: {&quot;name&quot;: &quot;Motor rig&quot;, &quot;streams&quot;: [{&quot;kind&quot;: &quot;analog&quot;, &quot;name&quot;: &quot;SPEED&quot;, &quot;unit&quot;: &quot;rpm&quot;, &quot;min&quot;: 0, &quot;max&quot;: 6000}]}}
+{&quot;stream&quot;: &quot;SPEED&quot;, &quot;value&quot;: 1500}
+{&quot;stream&quot;: &quot;SPEED&quot;, &quot;value&quot;: 1512}</code></pre>
+    <p><a href="https://github.com/FiveVoltFizz/BaudBench/blob/main/docs/plugins.md">Read the plugin guide</a></p>
+  </div>
+</section>
+
+<section id="get" class="get" aria-labelledby="dl">
+  <h2 id="dl">Try it without any hardware</h2>
+  <p>BaudBench comes with simulated boards that brown out, hang and short on purpose. Find out what’s wrong with them.</p>
+  <p class="actions"><a class="button" href="https://github.com/FiveVoltFizz/BaudBench/releases/download/v0.0.2-alpha/BaudBench-0.0.2-alpha-macos.dmg">Download 0.0.2-alpha for macOS</a></p>
+  <p class="fine">macOS 11 or later, Apple silicon and Intel, 17 MB. Apple hasn’t notarized this alpha, so <a href="https://github.com/FiveVoltFizz/BaudBench/blob/main/docs/setup.md#macos">allow it once</a> in System Settings. Windows and Linux are untested so far, but you can <a href="https://github.com/FiveVoltFizz/BaudBench#readme">build from source</a>.</p>
+</section>
+</main>
+
+<footer>
+  <p>BaudBench is open source under the MIT and Apache 2.0 licenses.</p>
+  <p><a href="https://github.com/FiveVoltFizz/BaudBench">GitHub</a> <a href="https://github.com/FiveVoltFizz/BaudBench/tree/main/docs">Documentation</a> <a href="https://github.com/FiveVoltFizz/BaudBench/releases">Releases</a></p>
+</footer>
+</body>
+</html>
