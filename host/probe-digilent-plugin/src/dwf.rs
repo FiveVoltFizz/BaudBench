@@ -2,11 +2,15 @@
 //! is proprietary, so nothing here links against it or ships with it.
 #![allow(non_snake_case)]
 
-use std::ffi::{CStr, c_char, c_double, c_int, c_uchar};
+use std::ffi::{CStr, c_char, c_double, c_int, c_uchar, c_uint, c_void};
 
 pub type Hdwf = c_int;
 /// `ACQMODE acqmodeRecord`: stream continuously.
 pub const ACQ_RECORD: c_int = 3;
+/// `DwfState DwfStateDone`.
+pub const STATE_DONE: c_uchar = 2;
+/// `DEVID devidDDiscovery`.
+pub const DIGITAL_DISCOVERY: c_int = 4;
 
 macro_rules! dwf {
     ($($name:ident($($arg:ty),*);)*) => {
@@ -23,6 +27,7 @@ dwf! {
     FDwfGetLastErrorMsg(*mut c_char);
     FDwfEnum(c_int, *mut c_int);
     FDwfEnumDeviceName(c_int, *mut c_char);
+    FDwfEnumDeviceType(c_int, *mut c_int, *mut c_int);
     FDwfDeviceOpen(c_int, *mut Hdwf);
     FDwfDeviceClose(Hdwf);
     FDwfAnalogInChannelCount(Hdwf, *mut c_int);
@@ -38,6 +43,25 @@ dwf! {
     FDwfAnalogInStatus(Hdwf, c_int, *mut c_uchar);
     FDwfAnalogInStatusRecord(Hdwf, *mut c_int, *mut c_int, *mut c_int);
     FDwfAnalogInStatusData16(Hdwf, c_int, *mut i16, c_int, c_int);
+    FDwfDeviceAutoConfigureSet(Hdwf, c_int);
+    FDwfAnalogIOEnableSet(Hdwf, c_int);
+    FDwfAnalogIOChannelNodeSet(Hdwf, c_int, c_int, c_double);
+    FDwfAnalogIOConfigure(Hdwf);
+    FDwfDigitalOutReset(Hdwf);
+    FDwfDigitalIOReset(Hdwf);
+    FDwfDigitalInInternalClockInfo(Hdwf, *mut c_double);
+    FDwfDigitalInDividerInfo(Hdwf, *mut c_uint);
+    FDwfDigitalInDividerSet(Hdwf, c_uint);
+    FDwfDigitalInDividerGet(Hdwf, *mut c_uint);
+    FDwfDigitalInAcquisitionModeSet(Hdwf, c_int);
+    FDwfDigitalInSampleFormatSet(Hdwf, c_int);
+    FDwfDigitalInInputOrderSet(Hdwf, bool);
+    FDwfDigitalInTriggerSourceSet(Hdwf, c_uchar);
+    FDwfDigitalInTriggerPositionSet(Hdwf, c_uint);
+    FDwfDigitalInConfigure(Hdwf, c_int, c_int);
+    FDwfDigitalInStatus(Hdwf, c_int, *mut c_uchar);
+    FDwfDigitalInStatusRecord(Hdwf, *mut c_int, *mut c_int, *mut c_int);
+    FDwfDigitalInStatusData(Hdwf, *mut c_void, c_int);
 }
 
 impl Dwf {

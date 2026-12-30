@@ -1,8 +1,8 @@
 {
   "api": 1,
   "scheme": "sigrok",
-  "name": "Logic analyzer (sigrok)",
-  "about": "fx2lafw and other USB analyzers. Needs sigrok-cli.",
+  "name": "Other logic analyzers (sigrok)",
+  "about": "Any analyzer that sigrok supports. Needs sigrok-cli.",
   "run": ["bbench-probe-sigrok"],
   "speaks": "frames",
   "scan": true,

@@ -11,6 +11,8 @@
 pub mod cobs;
 pub mod crc;
 pub mod frame;
+#[cfg(feature = "std")]
+pub mod host;
 pub mod payload;
 pub mod plugin;
 

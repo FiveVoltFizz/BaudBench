@@ -180,7 +180,12 @@ pub fn installed() -> Found {
 }
 fn installed_in(folders: &[PathBuf]) -> Found {
     let mut f = Found::default();
-    for json in [include_str!("../../probe-sigrok-sidecar/plugin.json"), include_str!("../../probe-digilent-plugin/plugin.json")] {
+    for json in [
+        include_str!("../../probe-sigrok-sidecar/fx2.json"),
+        include_str!("../../probe-sigrok-sidecar/plugin.json"),
+        include_str!("../../probe-digilent-plugin/digital-discovery.json"),
+        include_str!("../../probe-digilent-plugin/plugin.json"),
+    ] {
         f.plugins.push(Plugin { manifest: Manifest::parse(json).expect("checked by a test"), dir: None });
     }
     for folder in folders {
@@ -526,7 +531,7 @@ mod tests {
 
     #[test]
     fn addresses_hold_what_was_typed() {
-        let m = &installed_in(&[]).plugins[0].manifest;
+        let m = &installed_in(&[]).plugins[1].manifest;
         assert_eq!(
             m.uri(" fx2lafw ", [("rate", "1000000"), ("channels", "D0=SCL,D1=R&D")]),
             "sigrok://fx2lafw?rate=1000000&channels=D0=SCL,D1=R%26D"
@@ -549,7 +554,10 @@ mod tests {
         std::fs::write(root.join("readme.txt"), "").unwrap();
         let f = installed_in(&[root.clone(), root.join("a")]);
         std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(f.plugins.iter().map(|p| p.manifest.scheme.as_str()).collect::<Vec<_>>(), ["sigrok", "digilent", "one"]);
+        assert_eq!(
+            f.plugins.iter().map(|p| p.manifest.scheme.as_str()).collect::<Vec<_>>(),
+            ["fx2", "sigrok", "digital-discovery", "digilent", "one"]
+        );
         assert_eq!(f.problems.len(), 2, "{:?}", f.problems);
         assert!(f.problems[0].text.contains("already belongs"));
     }

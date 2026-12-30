@@ -11,7 +11,7 @@ members = [
 exclude = ["fw/targets/esp32s3", "fw/targets/rp2040", "host/desktop-app/icon"]
 
 [workspace.package]
-version = "0.0.1-alpha"
+version = "0.0.2-alpha"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -39,6 +39,12 @@ crossbeam-channel = "0.5"
 opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
+# For GitHub's machines, which would spend most of a run optimizing dependencies.
+[profile.ci]
+inherits = "dev"
+debug = "line-tables-only"
+[profile.ci.package."*"]
+opt-level = 1
 [profile.release]
 lto = "thin"
 codegen-units = 4

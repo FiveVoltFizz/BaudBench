@@ -179,7 +179,9 @@ fn the_check_finds_broken_frames() {
             .map(|t| t.join().unwrap())
     });
     assert!(good.is_empty(), "{good:?}");
-    assert!(clock.len() == 1 && clock[0].contains("announced as 2000000 Hz but runs at about 1"), "{clock:?}");
+    let measured = clock.first().and_then(|e| e.strip_prefix("the clock is announced as 2000000 Hz but runs at about ")?.split(' ').next());
+    let hz: f64 = measured.and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("{clock:?}"));
+    assert!(clock.len() == 1 && (hz / 1e6 - 1.0).abs() < 0.15, "{clock:?}");
     assert!(seq.len() == 1 && seq[0].contains("seq must count"), "{seq:?}");
     assert!(channel.len() == 1 && channel[0].contains("channel 9"), "{channel:?}");
 }

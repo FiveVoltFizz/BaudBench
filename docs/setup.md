@@ -37,6 +37,13 @@ The window needs Vulkan or OpenGL 3.3.
 
 ### macOS
 
+The disk image in [Releases](https://github.com/FiveVoltFizz/BaudBench/releases) needs
+no Rust. It is not notarized by Apple, so macOS refuses to open it at first. Try to open
+it once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
+The command line tool is inside: `/Applications/BaudBench.app/Contents/MacOS/bbench`.
+
+`packaging/macos.sh` builds the same disk image from source.
+
 Probes and common USB-UART adapters need no driver. Use the `cu.` port, not `tty.`,
 which waits for a carrier signal; the app lists only the former.
 
@@ -133,29 +140,104 @@ If the only connector is a USB-UART adapter on GPIO43 and GPIO44, build with
 | GPIO6 to GPIO13 | Logic lines D0 to D7 |
 | GPIO1, GPIO2, GPIO4, GPIO5 | Rails through 10k/10k |
 
-## fx2lafw logic analyzers
+## 24 MHz 8-channel logic analyzers
 
-Install `sigrok-cli` from your package manager or [sigrok.org](https://sigrok.org/wiki/Downloads),
-including the `sigrok-firmware-fx2lafw` package on Linux. Check that
-`sigrok-cli --scan` finds the device. Then set it up under **Connect**, or connect to:
+This covers the HiLetgo analyzer and the many others built on the Cypress FX2 chip
+as copies of the first Saleae Logic. They have no firmware of their own: sigrok's
+open `fx2lafw` is loaded each time one is plugged in.
+
+1. Install sigrok:
+
+   | System | Install |
+   |---|---|
+   | macOS | `brew install sigrok-cli` |
+   | Linux | `sigrok-cli`, `sigrok-firmware-fx2lafw` and sigrok's udev rules, from your package manager |
+   | Windows | `sigrok-cli` from [sigrok.org](https://sigrok.org/wiki/Downloads), then the [WinUSB driver](#windows) |
+
+2. Close PulseView and Saleae Logic, since only one program can use the analyzer.
+3. In BaudBench, choose **Connect**, then **24 MHz 8-channel logic analyzer**.
+   Or connect to an address:
+
+   ```
+   fx2://?rate=4MHz&channels=D0=SCL,D1=SDA
+   ```
+
+**Before you wire it up**
+
+- Connect GND first. Inputs take −0.5 to 5.25 V, never RS-232 or 12 V.
+- Below 0.8 V reads as low and above 2.0 V as high. 1.8 V logic may not register.
+- D0 is the first input. Some cases print it as CH1, so CH1 to CH8 are D0 to D7.
+
+**Choosing a rate**
+
+- Pick at least four times the fastest signal: 1 MHz is plenty for 115200 baud, 4 MHz
+  for 400 kHz I²C. At 24 MHz a pulse is measured to ±42 ns.
+- 24 MHz needs most of a USB 2.0 bus. If capture stops, use a port without a hub, or
+  a lower rate.
+- Every change takes about 13 bytes of memory. Slow and bursty signals run for hours,
+  but a 4 MHz clock that never pauses fills 100 MB per second.
+
+The analyzer's samples wait in USB buffers, so it is placed on the timeline to within
+some milliseconds. Times between its own channels are exact. To line it up with another
+probe, let both see one net under the same name, and accept the alignment the app
+then suggests.
+
+With several analyzers, **Find devices** lists their USB addresses, as in `fx2://1.5`.
+The address changes each time one is plugged in.
+
+### Other sigrok analyzers
+
+Any driver with a logic mode works, with up to 16 channels:
 
 ```
 sigrok://fx2lafw?rate=1000000&channels=D0=SCL,D1=SDA
 ```
 
-Other drivers with a logic mode work the same way. Set `SIGROK_CLI` if the program
-is not on the path. The analyzer cannot answer clock requests, so align it once on
-a net that another probe also sees. The app suggests this when it finds one.
+Set `SIGROK_CLI` if BaudBench does not find the program.
 
-## Digilent instruments
+## Digilent Digital Discovery
 
-Install WaveForms, including its SDK, then connect to:
+1. Install [WaveForms](https://digilent.com/shop/software/digilent-waveforms/), which
+   includes the SDK, and close it: only one program can use the instrument.
+2. In BaudBench, choose **Connect**, then **Digilent Digital Discovery**. Or connect to:
+
+   ```
+   digital-discovery://?channels=DIN0=SCL,DIN1=SDA,DIO24=nRST&level=3.3V&rate=5MHz
+   ```
+
+**Logic level.** Set it to the supply of the logic you measure, since it decides what
+counts as high. The inputs accept 5 V logic: choose 3.3 V for it. Connect GND first.
+
+**Channels and rate.** Recording never stops, so it has to fit through USB, which
+carries about 20 MB/s. BaudBench picks the narrowest format that has all your channels:
+
+| Channels | Fits up to about |
+|---|---|
+| Within DIN0 to DIN7, or DIO24 to DIO31 | 20 MHz |
+| Within DIN0 to DIN15, or DIO24 to DIO39 | 10 MHz |
+| Any other mix, up to 32 | 5 MHz |
+
+DIN16 to DIN23 cannot be recorded together with DIO32 to DIO39. If USB falls behind,
+the lost stretch is hatched on the timeline. The 800 MS/s of the data sheet are for
+short bursts into the instrument's own memory. Use WaveForms for those.
+
+**It only listens.** Connecting stops a pattern generator that WaveForms left running,
+makes every DIO pin an input and keeps the VIO supply off.
+
+As with other USB analyzers, it is placed on the timeline to within some milliseconds,
+and times between its own channels are exact. Align it on a net another probe also sees.
+
+## Other Digilent instruments
+
+The analog inputs of an Analog Discovery and its relatives. Install WaveForms, then
+connect to:
 
 ```
 digilent://0?rate=100000&ch1=VDD&ch2=VIO&range=5
 ```
 
-Set `BBENCH_DWF` if the library is somewhere unusual. Only analog inputs are read.
+Set `BBENCH_DWF` if the library is somewhere unusual. Its digital inputs are
+not read yet.
 
 ## Addresses
 
@@ -165,6 +247,8 @@ Set `BBENCH_DWF` if the library is somewhere unusual. Only analog inputs are rea
 | `tcp://192.168.1.50:7373`, `udp://…` | Probe on the network |
 | `uart:///dev/ttyUSB0?baud=115200&name=console` | Plain USB-UART adapter |
 | `serial://…?speaks=lines`, `tcp://…?speaks=lines` | Board that prints [JSON lines](plugins.md#json-lines) |
+| `fx2://` | [24 MHz 8-channel logic analyzer](#24-mhz-8-channel-logic-analyzers) |
+| `digital-discovery://` | [Digilent Digital Discovery](#digilent-digital-discovery) |
 | `sigrok://…`, `digilent://…`, others | A [plugin](plugins.md) |
 | `sim://brownout-bootloop` | Simulated board. `?wifi` adds a pretend radio |
 

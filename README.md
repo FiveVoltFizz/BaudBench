@@ -14,14 +14,20 @@ A log tells you the board rebooted. It can't tell you that the 3.3 V rail dipped
 and draws it, so you know whether to look at a rail, a net or a line of firmware.
 
 > [!NOTE]
-> **Version 0.0.1-alpha.** The app runs on macOS, with simulated boards and
+> **Version 0.0.2-alpha.** The app runs on macOS, with simulated boards and
 > recordings. Nothing has been verified on real hardware yet, and Windows and Linux
 > are untested. Addresses, file formats and the plugin interface may still change.
 > See [what works today](#what-works-today).
 
 ## Try it in a minute, no hardware needed
 
-Install [Rust](https://rustup.rs) 1.95 or newer. On Linux, also install
+**On a Mac**, download the disk image from
+[Releases](https://github.com/FiveVoltFizz/BaudBench/releases), and drag BaudBench to
+Applications. It runs on Apple silicon and Intel, macOS 11 or later. macOS blocks the
+first start, because Apple has not checked this app:
+[allow it once](docs/setup.md#macos).
+
+**Anywhere else, or to build it yourself,** install [Rust](https://rustup.rs) 1.95 or newer. On Linux, also install
 [a few packages](docs/setup.md#linux). Then:
 
 ```bash
@@ -102,10 +108,12 @@ On macOS, use `Cmd` instead of `Ctrl`.
 | Any USB-UART adapter | Console text, timed by the computer | Not yet run on hardware |
 | RP2040 / RP2350 board over USB | 2 UARTs, 8 lines at 1 MS/s, 4 rails at 5 kS/s | Builds, not yet run on hardware |
 | ESP32-S3 board over USB or Wi-Fi | 2 UARTs, 8 lines on a dedicated core, 4 rails at 2 kS/s | Builds, not yet run on hardware |
-| fx2lafw logic analyzer, via `sigrok-cli` | Up to 16 lines | Tested against a stand-in for `sigrok-cli` |
+| [24 MHz 8-channel logic analyzer](docs/setup.md#24-mhz-8-channel-logic-analyzers) (HiLetgo and other Saleae clones), via `sigrok-cli` | 8 lines at up to 24 MS/s | Tested against a stand-in for `sigrok-cli` |
+| Other sigrok logic analyzers | Up to 16 lines | Tested against a stand-in for `sigrok-cli` |
 | Rigol oscilloscope over the network, via a [plugin](plugins/scpi-scope) | What is on its screen, up to 4 channels | Tested against a stand-in for the scope |
 | Your own hardware | Anything a script can read or a board can print | [How to add it](docs/plugins.md) |
-| Digilent WaveForms device | Analog inputs; digital inputs are not supported yet | Tested against a stand-in for the SDK |
+| [Digilent Digital Discovery](docs/setup.md#digilent-digital-discovery) | Up to 32 lines, 8 of them at 20 MS/s | Tested against a stand-in for the SDK |
+| Digilent Analog Discovery | Analog inputs; digital inputs are not supported yet | Tested against a stand-in for the SDK |
 
 STM32 has a [porting guide](docs/porting.md#stm32) but no firmware yet.
 

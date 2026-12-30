@@ -1,0 +1,14 @@
+{
+  "api": 1,
+  "scheme": "digital-discovery",
+  "name": "Digilent Digital Discovery",
+  "about": "Logic analyzer, up to 32 channels. Needs Digilent WaveForms.",
+  "library": "bbench_probe_digilent",
+  "speaks": "frames",
+  "target": { "label": "Device number (optional)" },
+  "options": [
+    { "key": "channels", "label": "Channels", "default": "DIN0,DIN1,DIN2,DIN3,DIN4,DIN5,DIN6,DIN7", "help": "DIN0 to DIN23 and DIO24 to DIO39. Name the net each one is on, for example DIN0=SCL,DIO24=nRST" },
+    { "key": "level", "label": "Logic level", "default": "3.3V", "choices": ["3.3V", "2.5V", "1.8V", "1.5V", "1.2V"], "help": "The supply of the logic you are measuring. For 5 V logic choose 3.3 V" },
+    { "key": "rate", "label": "Sample rate", "default": "5MHz", "choices": ["20MHz", "10MHz", "5MHz", "2MHz", "1MHz", "500kHz", "200kHz", "100kHz"], "help": "USB carries about 20 MHz with 8 channels, 10 MHz with 16 and 5 MHz with 32" }
+  ]
+}

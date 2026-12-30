@@ -16,7 +16,7 @@ name = "mock_dwf"
 crate-type = ["cdylib"]
 
 [dependencies]
-bbench-protocol.workspace = true
+bbench-protocol = { workspace = true, features = ["std"] }
 libloading.workspace = true
 
 [lints]

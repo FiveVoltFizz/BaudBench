@@ -1,20 +1,27 @@
-//! `digilent://<device index>?rate=100000&ch1=VDD_CORE&ch2=VIO&range=5`
+//! `digilent://0?rate=100000&ch1=VDD_CORE&ch2=VIO&range=5` streams the analog inputs
+//! of an Analog Discovery or compatible instrument.
 //!
-//! Streams the analog inputs of an Analog Discovery or compatible instrument.
+//! `digital-discovery://?rate=5MHz&channels=DIN0=SCL,DIN1=SDA&level=3.3V` streams the
+//! logic inputs of a Digital Discovery.
+//!
 //! Loaded by the desktop app at run time and only when such a URI is opened.
 
+mod digital;
 mod dwf;
 
 use bbench_protocol::{
+    host::{Address, hertz},
     plugin::{PLUGIN_ABI, PluginApi},
     *,
 };
-use dwf::{ACQ_RECORD, Dwf, Hdwf};
+use dwf::{ACQ_RECORD, DIGITAL_DISCOVERY, Dwf, Hdwf};
 use std::{
     ffi::{CStr, c_char, c_void},
     time::Duration,
 };
 
+/// Level of a LOG frame.
+const ERROR: u8 = 1;
 const PER_FRAME: usize = (MAX_PAYLOAD - Adc::HEAD) / 2;
 
 struct Channel {
@@ -24,48 +31,88 @@ struct Channel {
     offset_micro: i32,
 }
 
+/// What to record on the analog inputs.
+struct Analog {
+    rate: u32,
+    range: f64,
+    channels: Vec<(i32, String)>,
+}
+impl Analog {
+    fn parse(options: &[(String, String)]) -> Result<Self, String> {
+        let mut a = Self { rate: 100_000, range: 5.0, channels: vec![] };
+        for (k, v) in options {
+            let bad = || format!("{k}={v} is not valid");
+            match k.as_str() {
+                "rate" => a.rate = hertz(v).ok_or_else(bad)?,
+                "range" => a.range = v.parse().map_err(|_| bad())?,
+                _ => match k.strip_prefix("ch").and_then(|n| n.parse::<i32>().ok()) {
+                    Some(n @ 1..) => a.channels.push((n - 1, v.clone())),
+                    _ => return Err(format!("unknown option {k}")),
+                },
+            }
+        }
+        Ok(a)
+    }
+}
+
+enum Input {
+    Analog(Vec<Channel>),
+    Digital(Box<digital::Input>),
+}
+
 struct Device {
     dwf: Dwf,
     h: Hdwf,
     name: String,
     rate: u32,
-    channels: Vec<Channel>,
+    /// `None` until it runs, and while it is being polled.
+    input: Option<Input>,
     boot_id: u32,
     /// Samples since start, lost ones included. This is the probe's tick counter.
     index: u64,
     seq: u16,
     rx: Deframer,
     out: Vec<u8>,
+    /// How much of `out` the host has.
+    sent: usize,
+    failed: bool,
 }
 
 impl Device {
     fn open(uri: &str) -> Result<Self, String> {
-        let rest = uri.strip_prefix("digilent://").ok_or("the URI must start with digilent://")?;
-        let (target, query) = rest.split_once('?').unwrap_or((rest, ""));
-        let device: i32 = if target.is_empty() { 0 } else { target.parse().map_err(|_| format!("{target:?} is not a device number"))? };
-        let (mut rate, mut range, mut wanted) = (100_000u32, 5.0f64, vec![]);
-        for (k, v) in query.split('&').filter_map(|p| p.split_once('=')) {
-            let bad = || format!("{k}={v} is not valid");
-            match k {
-                "rate" => rate = v.parse().ok().filter(|r| *r > 0).ok_or_else(bad)?,
-                "range" => range = v.parse().map_err(|_| bad())?,
-                _ => match k.strip_prefix("ch").and_then(|n| n.parse::<i32>().ok()) {
-                    Some(n @ 1..) => wanted.push((n - 1, v.to_owned())),
-                    _ => return Err(format!("unknown option {k}")),
-                },
-            }
+        let a = Address::parse(uri)?;
+        let wanted: Option<i32> = match a.target.trim() {
+            "" => None,
+            n => Some(n.parse().ok().filter(|n| *n >= 0).ok_or(format!("{n:?} is not a device number"))?),
+        };
+        // Mistakes in the address come first; they need no hardware to find.
+        enum Plan {
+            Analog(Analog),
+            Digital(digital::Config),
         }
+        let plan = match a.scheme.as_str() {
+            "digilent" => Plan::Analog(Analog::parse(&a.options)?),
+            "digital-discovery" => Plan::Digital(digital::Config::parse(&a.options)?),
+            s => return Err(format!("{s}:// is not one of digilent:// and digital-discovery://")),
+        };
         let dwf = Dwf::load()?;
         let (mut count, mut h, mut name) = (0, 0, [0 as c_char; 33]);
         // SAFETY: out-pointers are valid and sized as dwf.h documents.
         unsafe {
             dwf.check((dwf.FDwfEnum)(0, &mut count))?;
-            if device >= count {
-                return Err(match count {
-                    0 => "No Digilent instrument is connected".into(),
-                    n => format!("Device {device} was requested but only {n} connected"),
-                });
-            }
+            let is_dd = |i| {
+                let (mut id, mut revision) = (0, 0);
+                (dwf.FDwfEnumDeviceType)(i, &mut id, &mut revision) != 0 && id == DIGITAL_DISCOVERY
+            };
+            let digital = matches!(plan, Plan::Digital(_));
+            let device = match wanted {
+                None if digital => (0..count).find(|i| is_dd(*i)).ok_or("No Digital Discovery is connected")?,
+                None if count == 0 => return Err("No Digilent instrument is connected".into()),
+                None => 0,
+                Some(n) if n >= count => return Err(format!("Device {n} was requested but only {count} connected")),
+                Some(n) if digital && !is_dd(n) => return Err(format!("Device {n} is not a Digital Discovery")),
+                Some(n) => n,
+            };
             (dwf.FDwfEnumDeviceName)(device, name.as_mut_ptr());
             dwf.check((dwf.FDwfDeviceOpen)(device, &mut h)).map_err(|e| format!("{e}. Close WaveForms if it is using the instrument"))?;
         }
@@ -74,20 +121,28 @@ impl Device {
             name: unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy().into_owned(),
             dwf,
             h,
-            rate,
-            channels: vec![],
+            rate: 0,
+            input: None,
             boot_id: std::time::UNIX_EPOCH.elapsed().map_or(1, |t| t.as_millis() as u32),
             index: 0,
             seq: 0,
             rx: Deframer::new(),
             out: vec![],
+            sent: 0,
+            failed: false,
         };
-        d.start(rate, range, wanted)?; // Drop closes the device if this fails
+        // Drop closes the device if this fails.
+        d.input = Some(match plan {
+            Plan::Analog(a) => Input::Analog(d.start_analog(a)?),
+            Plan::Digital(c) => Input::Digital(Box::new(d.start_digital(c)?)),
+        });
         d.hello();
         Ok(d)
     }
 
-    fn start(&mut self, rate: u32, range: f64, mut wanted: Vec<(i32, String)>) -> Result<(), String> {
+    fn start_analog(&mut self, a: Analog) -> Result<Vec<Channel>, String> {
+        let (rate, range, mut wanted) = (a.rate, a.range, a.channels);
+        let mut channels = vec![];
         let (w, h) = (&self.dwf, self.h);
         // SAFETY: `h` is open and all out-pointers are live locals.
         unsafe {
@@ -108,7 +163,7 @@ impl Device {
                 w.check((w.FDwfAnalogInChannelRangeGet)(h, index, &mut r))?;
                 w.check((w.FDwfAnalogInChannelOffsetGet)(h, index, &mut o))?;
                 // volts = i16 * range / 65536 + offset, shifted to the unsigned wire format.
-                self.channels.push(Channel {
+                channels.push(Channel {
                     index,
                     name,
                     scale_nano: (r / 65536.0 * 1e9).round() as i32,
@@ -123,7 +178,7 @@ impl Device {
             w.check((w.FDwfAnalogInConfigure)(h, 0, 1))?;
             self.rate = actual.round().max(1.0) as u32;
         }
-        Ok(())
+        Ok(channels)
     }
 
     fn emit(&mut self, ty: FrameType, channel: u8, ticks: u64, parts: &[&[u8]]) {
@@ -145,8 +200,14 @@ impl Device {
             firmware: "WaveForms SDK",
         };
         let mut m = ManifestWriter::new(&mut buf, &info);
-        for (i, c) in self.channels.iter().enumerate() {
-            m.adc(i as u8, &c.name, Unit::Volt, 16, c.scale_nano, c.offset_micro);
+        match &self.input {
+            Some(Input::Analog(channels)) => {
+                for (i, c) in channels.iter().enumerate() {
+                    m.adc(i as u8, &c.name, Unit::Volt, 16, c.scale_nano, c.offset_micro);
+                }
+            }
+            Some(Input::Digital(d)) => d.describe(&mut m),
+            None => {}
         }
         if let Some(n) = m.finish() {
             self.emit(FrameType::Hello, 0, self.index, &[&buf[..n]]);
@@ -154,8 +215,19 @@ impl Device {
     }
 
     fn poll(&mut self) -> Result<(), String> {
+        let mut input = self.input.take();
+        let r = match &mut input {
+            Some(Input::Analog(c)) => self.poll_analog(c),
+            Some(Input::Digital(d)) => self.poll_digital(d),
+            None => Ok(()),
+        };
+        self.input = input;
+        r
+    }
+
+    fn poll_analog(&mut self, channels: &[Channel]) -> Result<(), String> {
         let (mut state, mut ready, mut lost, mut corrupt) = (0, 0, 0, 0);
-        // SAFETY: as in `start`.
+        // SAFETY: as in `start_analog`.
         unsafe {
             self.dwf.check((self.dwf.FDwfAnalogInStatus)(self.h, 1, &mut state))?;
             self.dwf.check((self.dwf.FDwfAnalogInStatusRecord)(self.h, &mut ready, &mut lost, &mut corrupt))?;
@@ -164,7 +236,7 @@ impl Device {
             let start = self.index;
             self.index += lost as u64;
             let gap = Gap { reason: gap_reason::HW_OVERRUN, lost: (lost + corrupt) as u32, start_ticks: start };
-            for i in 0..self.channels.len() {
+            for i in 0..channels.len() {
                 self.emit(FrameType::Gap, i as u8, self.index, &[&gap.to_bytes()]);
             }
         }
@@ -172,9 +244,9 @@ impl Device {
             return Ok(());
         }
         let mut raw = vec![0i16; ready as usize];
-        for i in 0..self.channels.len() {
+        for (i, c) in channels.iter().enumerate() {
             // SAFETY: `raw` holds exactly `ready` samples.
-            unsafe { self.dwf.check((self.dwf.FDwfAnalogInStatusData16)(self.h, self.channels[i].index, raw.as_mut_ptr(), 0, ready))? };
+            unsafe { self.dwf.check((self.dwf.FDwfAnalogInStatusData16)(self.h, c.index, raw.as_mut_ptr(), 0, ready))? };
             for (k, part) in raw.chunks(PER_FRAME).enumerate() {
                 let bytes: Vec<u8> = part.iter().flat_map(|s| ((*s as i32 + 32768) as u16).to_le_bytes()).collect();
                 self.emit(FrameType::Adc, i as u8, self.index + (k * PER_FRAME) as u64, &[&256u32.to_le_bytes(), &bytes]);
@@ -212,19 +284,27 @@ unsafe extern "C" fn open(uri: *const c_char, err: *mut c_char, err_len: usize) 
 unsafe extern "C" fn read(h: *mut c_void, buf: *mut u8, len: usize) -> isize {
     // SAFETY: `h` came from `open` and is not used concurrently.
     let d = unsafe { &mut *h.cast::<Device>() };
-    if d.out.is_empty() {
-        if let Err(e) = d.poll() {
-            eprintln!("bbench-probe-digilent: {e}");
+    if d.sent == d.out.len() {
+        d.out.clear();
+        d.sent = 0;
+        if d.failed {
             return -1;
+        }
+        if let Err(e) = d.poll() {
+            // The reason goes ahead, as the end itself carries none.
+            d.failed = true;
+            let e = format!("Recording ended: {e}");
+            d.emit(FrameType::Log, 0, d.index, &[&[ERROR], e.as_bytes()]);
         }
         if d.out.is_empty() {
             std::thread::sleep(Duration::from_millis(2));
         }
     }
-    let n = d.out.len().min(len);
+    let rest = &d.out[d.sent..];
+    let n = rest.len().min(len);
     // SAFETY: the host provides `len` writable bytes.
-    unsafe { std::ptr::copy_nonoverlapping(d.out.as_ptr(), buf, n) };
-    d.out.drain(..n);
+    unsafe { std::ptr::copy_nonoverlapping(rest.as_ptr(), buf, n) };
+    d.sent += n;
     n as isize
 }
 unsafe extern "C" fn write(h: *mut c_void, buf: *const u8, len: usize) -> isize {

@@ -6,8 +6,10 @@ use std::ffi::{CStr, CString, c_char};
 #[test]
 fn streams_scaled_samples_and_marks_losses() {
     let exe = std::env::current_exe().unwrap();
-    let mock = exe.ancestors().nth(2).unwrap().join("examples").join(libloading::library_filename("mock_dwf"));
-    assert!(mock.exists(), "cargo builds examples before tests: {}", mock.display());
+    // How deep below the target folder tests are built depends on the version of cargo.
+    let file = libloading::library_filename("mock_dwf");
+    let mock = exe.ancestors().map(|d| d.join("examples").join(&file)).find(|p| p.is_file());
+    let mock = mock.unwrap_or_else(|| panic!("cargo builds examples before tests, but none is above {}", exe.display()));
     // SAFETY: set before any other thread exists in this single-test binary.
     unsafe { std::env::set_var("BBENCH_DWF", &mock) };
     // SAFETY: follows the ABI contract.

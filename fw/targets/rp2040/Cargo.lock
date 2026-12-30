@@ -49,7 +49,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-adc"
-version = "0.0.1-alpha"
+version = "0.0.2-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-gpio"
-version = "0.0.1-alpha"
+version = "0.0.2-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless",
@@ -65,14 +65,14 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-proto"
-version = "0.0.1-alpha"
+version = "0.0.2-alpha"
 dependencies = [
  "bbench-protocol",
 ]
 
 [[package]]
 name = "bbench-core-uart"
-version = "0.0.1-alpha"
+version = "0.0.2-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless",
@@ -80,7 +80,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-fw-rp2040"
-version = "0.0.1-alpha"
+version = "0.0.2-alpha"
 dependencies = [
  "bbench-core-adc",
  "bbench-core-gpio",
@@ -100,7 +100,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-net-usb"
-version = "0.0.1-alpha"
+version = "0.0.2-alpha"
 dependencies = [
  "bbench-core-proto",
  "embassy-futures",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-protocol"
-version = "0.0.1-alpha"
+version = "0.0.2-alpha"
 
 [[package]]
 name = "bit-set"

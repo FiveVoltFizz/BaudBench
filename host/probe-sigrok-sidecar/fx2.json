@@ -1,0 +1,14 @@
+{
+  "api": 1,
+  "scheme": "fx2",
+  "name": "24 MHz 8-channel logic analyzer",
+  "about": "HiLetgo and other FX2 or Saleae Logic clones. For 2 to 5 V signals. Needs sigrok-cli.",
+  "run": ["bbench-probe-sigrok", "--fx2"],
+  "speaks": "frames",
+  "scan": true,
+  "target": { "label": "USB address (optional)" },
+  "options": [
+    { "key": "channels", "label": "Channels", "default": "D0,D1,D2,D3,D4,D5,D6,D7", "help": "Channels to record. Name the net each one is on, for example D0=SCL,D1=SDA. D0 is the first input, which some cases print as CH1" },
+    { "key": "rate", "label": "Sample rate", "default": "4MHz", "choices": ["24MHz", "16MHz", "12MHz", "8MHz", "4MHz", "2MHz", "1MHz", "500kHz", "250kHz", "200kHz", "100kHz", "50kHz", "25kHz"], "help": "At least four times the fastest signal. Use 24 MHz on a USB port of its own" }
+  ]
+}
