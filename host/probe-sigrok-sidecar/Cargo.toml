@@ -5,11 +5,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+build = "../windows-exe.rs"
 
 [dependencies]
 bbench-core-proto.workspace = true
 bbench-protocol = { workspace = true, features = ["std"] }
 bbench-core-gpio.workspace = true
+
+[build-dependencies]
+winresource.workspace = true
 
 [lints]
 workspace = true

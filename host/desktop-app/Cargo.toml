@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+build = "../windows-exe.rs"
 
 [dependencies]
 bbench-flash.workspace = true
@@ -22,6 +23,9 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSButton", "NSControl", "NSResponder", "NSToolbar", "NSView", "NSWindow"] }
 raw-window-handle = "0.6"
+
+[build-dependencies]
+winresource.workspace = true
 
 [lints]
 workspace = true

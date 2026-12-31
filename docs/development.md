@@ -65,8 +65,9 @@ cd host/desktop-app/icon && cargo run --release
 | `medium.svg` | 64 px on macOS, and 128 px |
 | `full.svg` | 256 px and up |
 
-The app loads `out/dock.png` or `out/window.png`. `out/` also has `BaudBench.icns`,
-`BaudBench.ico` and a Linux `hicolor` folder, ready for installers.
+The app loads `out/dock.png` or `out/window.png` while it runs. `packaging/macos.sh` puts
+`out/BaudBench.icns` into the Mac app, and `host/windows-exe.rs` puts `out/BaudBench.ico`
+into the Windows programs. The Linux `hicolor` folder is ready for installers.
 
 The website has its own copies: `site/icon.svg` is `small.svg`, `site/mark.svg` is the
 two lines without the tile, and `site/apple-touch-icon.png` is `full.svg` without

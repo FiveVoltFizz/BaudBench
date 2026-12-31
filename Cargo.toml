@@ -28,6 +28,7 @@ bbench-core-gpio = { path = "fw/core-gpio" }
 bbench-core-adc = { path = "fw/core-adc" }
 bbench-net-tcp = { path = "fw/net-tcp" }
 bbench-ingest = { path = "host/ingest-core" }
+winresource = { version = "0.1.34", default-features = false }
 bbench-flash = { path = "host/flasher" }
 bbench-timeline = { path = "host/ui-timeline" }
 heapless = "0.9"
