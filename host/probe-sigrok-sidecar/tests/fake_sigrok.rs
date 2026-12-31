@@ -153,3 +153,105 @@ fn a_freshly_plugged_in_analyzer_is_searched_for_again() {
     let two = String::from_utf8(two.stdout).unwrap();
     assert!(two.contains("\"target\":\"1.7\"") && two.contains("\"target\":\"2.3\""), "{two}");
 }
+
+type Edges = Vec<(u64, u32)>;
+/// Runs a capture until the worker ends by itself: edges, gaps (start, end, lost) and its last words.
+fn capture(exe: &Path, uri: &str) -> (Edges, Vec<(u64, u64, u32)>, String) {
+    let mut child = worker(exe).args(["--la1010", uri]).spawn().unwrap();
+    let stdin = child.stdin.take();
+    let out = child.wait_with_output().unwrap();
+    drop(stdin);
+    assert!(!out.status.success());
+    let (mut edges, mut gaps) = (vec![], vec![]);
+    Deframer::new().feed(&out.stdout, |f| {
+        let f = f.unwrap();
+        match f.decode() {
+            Some(Payload::Edges(e)) => edges.extend(e.iter().map(|(d, s)| (f.header.ticks + d, s))),
+            Some(Payload::Gap(g)) => gaps.push((g.start_ticks, f.header.ticks, g.lost)),
+            _ => {}
+        }
+    });
+    let said = String::from_utf8(out.stderr).unwrap();
+    (edges, gaps, said.lines().last().unwrap_or_default().to_owned())
+}
+
+/// The driver sends two bytes per sample whichever channels are on.
+#[test]
+fn la1010_samples_become_edges_on_sixteen_channels() {
+    // 100 samples low, then CH0, then CH15 and CH8, then all, for 50 samples each, then low.
+    let level = |bytes: &str| format!("i=0; while [ $i -lt 50 ]; do printf '{bytes}'; i=$((i+1)); done\n");
+    let samples =
+        format!("head -c 200 /dev/zero\n{}{}{}head -c 200 /dev/zero", level("\\001\\000"), level("\\000\\201"), level("\\377\\377"));
+    let (dir, exe) = fake("la-edges", &format!("echo \"$@\" > args\n{samples}"));
+    let (edges, gaps, _) = capture(&exe, "la1010://?rate=16MHz&threshold=2.5V");
+    assert_eq!(edges, [(100, 0x0001), (150, 0x8100), (200, 0xFFFF), (250, 0)]);
+    assert_eq!(gaps, []);
+    let all = (0..16).map(|n| format!("CH{n}")).collect::<Vec<_>>().join(",");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("args")).unwrap().trim(),
+        format!("-d kingst-la2016 -c samplerate=16000000:voltage_threshold=2.5-2.5 -C {all} --continuous -O binary")
+    );
+    // One low channel still comes in two bytes, and a selection is numbered from its first line.
+    let (one, ..) = capture(&exe, "la1010://?channels=CH0=CLK");
+    assert_eq!(one, [(100, 1), (150, 0), (200, 1), (250, 0)]);
+    let (two, ..) = capture(&exe, "la1010://?channels=CH15=B,CH0=A");
+    assert_eq!(two, [(100, 0b01), (150, 0b10), (200, 0b11), (250, 0)]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn la1010_losses_are_marked_and_end_the_capture() {
+    // Half of the samples never come: 100 ms worth of them, every 200 ms or more.
+    let (dir, exe) = fake("la-lost", "echo $$ > pid\nwhile :; do head -c 200000 /dev/zero || exit; sleep 0.2; done");
+    let (_, gaps, said) = capture(&exe, "la1010://?rate=1MHz&channels=CH0");
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(said.starts_with("samples were lost at 1 MHz"), "{said}");
+    let [(start, end, lost)] = gaps[..] else { panic!("{gaps:?}") };
+    assert!(start < end && lost > 550_000, "{start} to {end}, {lost} lost");
+}
+
+#[test]
+fn la1010_silence_is_an_error() {
+    let (dir, exe) = fake("la-quiet", "head -c 20000 /dev/zero\nexec sleep 30");
+    let t = Instant::now();
+    let (.., said) = capture(&exe, "la1010://?rate=1MHz&channels=CH0");
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(said.contains("stopped sending after 0.0 s"), "{said}");
+    assert!(t.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn la1010_firmware_comes_from_the_folder_that_was_named() {
+    let (dir, exe) = fake("la-fw", "echo \"$SIGROK_FIRMWARE_DIR\" > fw\nhead -c 200 /dev/zero");
+    let uri = format!("la1010://?channels=CH0&firmware={}", dir.display());
+    assert!(capture(&exe, &uri).2.starts_with("kingst-la-01a2.fw is not in"));
+    std::fs::write(dir.join("kingst-la-01a2.fw"), "").unwrap();
+    assert!(capture(&exe, &uri).2.starts_with("kingst-la1010…-fpga.bitstream is not in"));
+    std::fs::write(dir.join("kingst-la1010a2-fpga.bitstream"), "").unwrap();
+    assert!(!dir.join("fw").exists(), "nothing starts while a file is missing");
+    capture(&exe, &uri);
+    assert_eq!(std::fs::read_to_string(dir.join("fw")).unwrap().trim(), dir.to_str().unwrap());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// sigrok-cli reports a search that failed as one that found nothing.
+#[test]
+fn la1010_search_says_why_it_failed() {
+    let search = |name: &str, script: &str| {
+        let (dir, exe) = fake(name, script);
+        let out = worker(&exe).args(["--la1010", "--scan"]).output().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        let text = |b| String::from_utf8(b).unwrap();
+        (out.status.success(), text(out.stdout), text(out.stderr).lines().last().unwrap_or_default().to_owned())
+    };
+    let (ok, _, said) = search("la-old", "echo 'Driver kingst-la2016 not found.' >&2; exit 1");
+    assert!(!ok && said.contains("too old for the LA1010"), "{said}");
+    let (ok, _, said) = search("la-nofw", "echo \"sr: resource: Failed to open resource 'kingst-la-01a2.fw' (use loglevel 5)\" >&2");
+    assert!(!ok && said.starts_with("the file kingst-la-01a2.fw is missing"), "{said}");
+    assert_eq!(search("la-none", "exit 0"), (true, String::new(), String::new()));
+    let (ok, found, _) = search("la-one", "echo 'kingst-la2016:conn=1.9 - Kingst LA1010 with 18 channels: CH0 CH1 PWM1'");
+    assert!(ok);
+    assert_eq!(found, "{\"target\":\"\",\"label\":\"Kingst LA1010\"}\n");
+    let (_, found, _) = search("la-other", "echo 'kingst-la2016:conn=1.9 - Kingst LA2016 with 18 channels: CH0'");
+    assert_eq!(found, "", "models that capture into their own memory never stream");
+}

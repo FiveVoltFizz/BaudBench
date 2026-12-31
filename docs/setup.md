@@ -73,6 +73,7 @@ An fx2lafw analyzer needs the WinUSB driver instead of its own. Use the Zadig to
 that ships with sigrok, and replace the driver of the logic analyzer only: Zadig
 lists every USB device, and changing the wrong one disables it. The analyzer
 appears as a second device once its firmware is loaded, so do this twice.
+A [Kingst LA1010](#kingst-la1010) needs WinUSB too.
 
 ## Set up a board as a probe
 
@@ -237,7 +238,79 @@ then suggests.
 With several analyzers, **Find devices** lists their USB addresses, as in `fx2://1.5`.
 The address changes each time one is plugged in.
 
-### Other sigrok analyzers
+## Kingst LA1010
+
+16 channels, through sigrok. **Nobody has tried this on a real LA1010 yet.** BaudBench was
+tested against a stand-in, and sigrok lists the LA1010 as untested, though it has tested
+other Kingst models with the same driver. Please
+[report](https://github.com/FiveVoltFizz/BaudBench/issues) what happens on yours.
+
+**1. Install a development version of sigrok.** The latest release, 0.5.2 of its library,
+does not know Kingst analyzers, and package managers install that one.
+
+| System | Install |
+|---|---|
+| macOS | `brew install --HEAD libsigrok sigrok-cli`, which builds them. If you have the release, first run `brew uninstall sigrok-cli libsigrok` |
+| Linux | The nightly `sigrok-cli` AppImage from [sigrok.org](https://sigrok.org/wiki/Downloads), made executable. Set `SIGROK_CLI` to where it is |
+| Windows | The nightly `sigrok-cli` installer from [sigrok.org](https://sigrok.org/wiki/Downloads). Then give the analyzer the WinUSB driver with [Zadig](#windows). Kingst's own software needs its original driver back |
+
+On Linux, save this as `/etc/udev/rules.d/60-kingst.rules`, then plug the analyzer in again:
+
+```
+ATTRS{idVendor}=="77a1", ATTRS{idProduct}=="01a2", TAG+="uaccess"
+```
+
+**2. Extract the firmware.** The analyzer forgets its firmware when unplugged. The files
+belong to Kingst, so neither BaudBench nor sigrok can include them. sigrok has a script
+that takes them out of Kingst's software. It needs Python 3 and reads only the Linux
+version, but runs on any system:
+
+1. Download KingstVIS for Linux from [Kingst](http://www.qdkingst.com/en/download) and unpack it.
+   The script was made for versions 3.5, so an older one may work if the latest does not.
+2. Get the script, and run it on the program called `KingstVIS`:
+
+   ```bash
+   git clone https://github.com/sigrokproject/sigrok-util
+   python3 sigrok-util/firmware/kingst-la/sigrok-fwextract-kingst-la2016 path/to/KingstVIS
+   ```
+
+3. It writes many files. Put `kingst-la-01a2.fw` and all that start with `kingst-la1010`
+   in `~/.local/share/sigrok-firmware`, or `%LOCALAPPDATA%\sigrok-firmware` on Windows.
+   For any other folder, fill in **Firmware folder** when you connect.
+
+**3. Connect.** Close KingstVIS and PulseView, choose **Connect**, then **Kingst LA1010
+logic analyzer**. Or connect to an address:
+
+```
+la1010://?rate=10MHz&channels=CH0=SCL,CH1=SDA&threshold=1.4V
+```
+
+**Channels and rate.** The LA1010 has no memory, so every sample has to fit through USB as
+it is taken:
+
+| Channels | Highest rate |
+|---|---|
+| 1 to 3 | 100 MHz |
+| 4 to 6 | 50 MHz |
+| 7 to 9 | 32 MHz |
+| 10 to 15 | 20 MHz |
+| 16 | 16 MHz |
+
+These are the limits of the USB connection. A slower computer or a shared hub may manage less.
+
+**Lost samples.** sigrok does not report them, so BaudBench compares the number of samples
+with the clock. When some are missing, it hatches the stretch in doubt on the timeline, says
+so and starts the capture again. It takes a few seconds to notice. It cannot see a single loss
+shorter than about 0.1 s, or 0.6 s at low rates, after which times would be off by that much.
+
+**Threshold.** The voltage above which a line counts as high, about half the supply:
+0.9 V for 1.8 V logic, 1.4 V for 3.3 V, 2.5 V for 5 V CMOS. Connect GND first.
+
+Samples arrive in blocks, so the timeline can lag: well under a second at 10 MHz, but about
+4 s with 16 channels at 1 MHz. As with other USB analyzers, it is placed on the timeline
+only roughly, and times between its own channels are exact. Align it on a net another probe also sees.
+
+## Other sigrok analyzers
 
 Any driver with a logic mode works, with up to 16 channels:
 
@@ -300,6 +373,7 @@ not read yet.
 | `uart:///dev/ttyUSB0?baud=115200&name=console` | Plain USB-UART adapter |
 | `serial://…?speaks=lines`, `tcp://…?speaks=lines` | Board that prints [JSON lines](plugins.md#json-lines) |
 | `fx2://` | [24 MHz 8-channel logic analyzer](#24-mhz-8-channel-logic-analyzers) |
+| `la1010://` | [Kingst LA1010](#kingst-la1010) |
 | `digital-discovery://` | [Digilent Digital Discovery](#digilent-digital-discovery) |
 | `sigrok://…`, `digilent://…`, others | A [plugin](plugins.md) |
 | `sim://brownout-bootloop` | Simulated board. `?wifi` adds a pretend radio |

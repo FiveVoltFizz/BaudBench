@@ -136,6 +136,7 @@ the bottom of the panel. The recording you save still contains the hidden data.
 | RP2040 / RP2350 board over USB | 2 UARTs, 8 lines at 1 MS/s, 4 rails at 5 kS/s | Builds, not yet run on hardware |
 | ESP32-S3 board over USB or Wi-Fi | 2 UARTs, 8 lines on a dedicated core, 4 rails at 2 kS/s | Builds, not yet run on hardware |
 | [24 MHz 8-channel logic analyzer](docs/setup.md#24-mhz-8-channel-logic-analyzers) (HiLetgo and other Saleae clones), via `sigrok-cli` | 8 lines at up to 24 MS/s | Tested against a stand-in for `sigrok-cli` |
+| [Kingst LA1010 logic analyzer](docs/setup.md#kingst-la1010), via a development version of `sigrok-cli` | 16 lines at up to 16 MS/s, or 3 at 100 MS/s | Tested against a stand-in for `sigrok-cli`, never on a real LA1010 |
 | Other sigrok logic analyzers | Up to 16 lines | Tested against a stand-in for `sigrok-cli` |
 | Rigol oscilloscope over the network, via a [plugin](plugins/scpi-scope) | What is on its screen, up to 4 channels | Tested against a stand-in for the scope |
 | Your own ESP32 or ESP8266 sketch, with the [library](docs/arduino.md) | Variables, states, timings and logs | Tested on a computer, not yet run on hardware |
