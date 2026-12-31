@@ -8,8 +8,8 @@ use egui::viewport::ResizeDirection;
 /// Tall enough for the toolbar's buttons, and what macOS uses for a compact toolbar.
 const HEIGHT: f32 = 40.0;
 const MAC: bool = cfg!(target_os = "macos");
-/// The light blue of the logo, also on the main button of each screen.
-pub const LIGHT_BLUE: Color32 = Color32::from_rgb(0x5F, 0xD9, 0xFF);
+/// The red of the logo, also on the main button of each screen.
+pub const RED: Color32 = Color32::from_rgb(0xFF, 0x23, 0x38);
 const BUTTON: f32 = 44.0;
 /// Width of our own window buttons.
 pub const BUTTONS: f32 = if MAC { 0.0 } else { 3.0 * BUTTON };
@@ -64,7 +64,7 @@ pub fn wordmark(ui: &mut Ui, theme: &Theme, name: bool) {
     let at = |x: f32, y: f32| rect.min + vec2(x, y) * (size / 100.0);
     let (a, b) = if theme.dark { (0.0, 100.0) } else { (1.0, 99.0) };
     if !theme.dark {
-        ui.painter().rect_filled(rect, size * 0.225, Color32::from_rgb(0x18, 0x0D, 0x3F));
+        ui.painter().rect_filled(rect, size * 0.225, Color32::from_rgb(0x28, 0x05, 0x0A));
     }
     let curve =
         |p: [Pos2; 4]| egui::epaint::CubicBezierShape::from_points_stroke(p, false, Color32::TRANSPARENT, Stroke::NONE).flatten(Some(0.02));
@@ -77,7 +77,7 @@ pub fn wordmark(ui: &mut Ui, theme: &Theme, name: bool) {
     reset.extend(curve([at(58.0, 70.0), at(58.0, 74.7), at(60.3, 77.0), at(65.0, 77.0)]));
     reset.push(at(b, 77.0));
     let width = size * 0.1;
-    ui.painter().add(Shape::line(rail, Stroke::new(width, LIGHT_BLUE)));
+    ui.painter().add(Shape::line(rail, Stroke::new(width, RED)));
     ui.painter().add(Shape::line(reset, Stroke::new(width, Color32::WHITE)));
 
     if !name {

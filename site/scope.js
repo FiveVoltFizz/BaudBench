@@ -4,7 +4,7 @@
   const buttons = [...root.querySelectorAll("button")], captions = [...root.querySelectorAll(".caption")];
   const spanText = document.getElementById("span"), zoomText = document.getElementById("zoom");
   const { rails, lines, console: text } = window.TRACE;
-  const C = { mask: "#100d15", panel: "#19151f", grid: "#231d2c", line: "#352d41", text: "#efebf4", muted: "#a79eb6", gold: "#f2c66d", logic: "#62d0f5", error: "#ff6470", warning: "#ffa94d", critical: "#ff4b93" };
+  const C = { mask: "#070707", panel: "#0e0e0e", grid: "#1a1a1a", line: "#2f2f2f", text: "#f4f4f4", muted: "#aaaaaa", gold: "#f2c66d", logic: "#62d0f5", error: "#ff6470", warning: "#ffa94d", critical: "#ff4b93" };
   const LANES = [
     { name: "VBUS_5V", rail: rails.VBUS_5V, color: "#ff7f6b", max: 5.3, h: 1 },
     { name: "VDD_3V3", rail: rails.VDD_3V3, color: "#ffb45c", max: 3.5, h: 2.3 },

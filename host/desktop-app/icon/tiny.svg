@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
   <!-- 16 px. Lines are 2 px wide on the 16 px grid. -->
   <defs>
-    <linearGradient id="tile" x2="0" y2="1"><stop stop-color="#221552"/><stop offset="1" stop-color="#0e052c"/></linearGradient>
-    <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#514699"/><stop offset="1" stop-color="#514699" stop-opacity=".35"/></linearGradient>
+    <linearGradient id="tile" x2="0" y2="1"><stop stop-color="#3d0810"/><stop offset="1" stop-color="#130204"/></linearGradient>
+    <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#7d2631"/><stop offset="1" stop-color="#7d2631" stop-opacity=".35"/></linearGradient>
     <clipPath id="body"><rect x="1" y="1" width="14" height="14" rx="3.2"/></clipPath>
   </defs>
   <rect x="1" y="1" width="14" height="14" rx="3.2" fill="url(#tile)"/>
   <rect x="1.5" y="1.5" width="13" height="13" rx="2.7" fill="none" stroke="url(#edge)" stroke-width="1"/>
   <g fill="none" stroke-width="2" clip-path="url(#body)">
-    <path stroke="#5fd9ff" d="M0 4H4L6 7H8L10 4H16"/>
+    <path stroke="#ff2338" d="M0 4H4L6 7H8L10 4H16"/>
     <path stroke="#fbfcff" d="M0 10H9V12H16"/>
   </g>
 </svg>

@@ -1,4 +1,4 @@
-//! Black and gold. The dark ground is close to black and all but neutral, so that
+//! Black and gold. The dark ground is close to black and a neutral gray, so that
 //! color belongs to the signals. The single accent is gold plating, and traces
 //! follow bench convention: warm for power, cool for logic, plain for text.
 
@@ -37,14 +37,14 @@ impl Theme {
     pub fn dark() -> Self {
         Self {
             dark: true,
-            mask: rgb(0x070709),
-            panel: rgb(0x0E0E11),
-            raised: rgb(0x1D1D22),
-            line: rgb(0x2E2E35),
-            grid: rgb(0x151518),
-            text: rgb(0xF3F3F6),
-            muted: rgb(0xA8A8B2),
-            faint: rgb(0x7F7F8A),
+            mask: rgb(0x070707),
+            panel: rgb(0x0E0E0E),
+            raised: rgb(0x1E1E1E),
+            line: rgb(0x2F2F2F),
+            grid: rgb(0x151515),
+            text: rgb(0xF4F4F4),
+            muted: rgb(0xAAAAAA),
+            faint: rgb(0x818181),
             gold: rgb(0xF2C66D),
             tin: rgb(0x9FD8F2),
             ok: rgb(0x6FD9A0),

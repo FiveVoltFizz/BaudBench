@@ -224,9 +224,9 @@ impl Connect {
 }
 
 pub fn primary(ui: &mut Ui, theme: &Theme, text: &str) -> egui::Response {
-    // The blue is light in both themes, so its text is dark in both.
+    // Dark text has more contrast on the red than white has, in both themes.
     let ink = if theme.dark { theme.mask } else { theme.text };
-    ui.add(egui::Button::new(RichText::new(text).font(bold(13.5)).color(ink)).fill(crate::titlebar::LIGHT_BLUE))
+    ui.add(egui::Button::new(RichText::new(text).font(bold(13.5)).color(ink)).fill(crate::titlebar::RED))
 }
 
 fn scenario_row(ui: &mut Ui, theme: &Theme, s: &ScenarioInfo) -> egui::Response {

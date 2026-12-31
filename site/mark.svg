@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="6 21 88 61">
   <!-- The icon's two lines without its tile, for dark grounds. -->
   <g fill="none" stroke-width="10">
-    <path stroke="#5fd9ff" d="M6 26H20C34 26 33 44 45 44S56 26 70 26H94"/>
+    <path stroke="#ff2338" d="M6 26H20C34 26 33 44 45 44S56 26 70 26H94"/>
     <path stroke="#fbfcff" d="M6 61H51Q58 61 58 68V70Q58 77 65 77H94"/>
   </g>
 </svg>

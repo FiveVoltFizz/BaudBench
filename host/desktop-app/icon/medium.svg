@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2048 2048">
   <!-- 64 to 128 px. Lines land on whole pixels at both sizes. -->
   <defs>
-    <linearGradient id="tile" x2="0" y2="1"><stop stop-color="#221552"/><stop offset="1" stop-color="#0e052c"/></linearGradient>
-    <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#514699"/><stop offset="1" stop-color="#514699" stop-opacity=".35"/></linearGradient>
+    <linearGradient id="tile" x2="0" y2="1"><stop stop-color="#3d0810"/><stop offset="1" stop-color="#130204"/></linearGradient>
+    <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#7d2631"/><stop offset="1" stop-color="#7d2631" stop-opacity=".35"/></linearGradient>
     <clipPath id="body"><rect x="192" y="192" width="1664" height="1664" rx="374"/></clipPath>
   </defs>
   <rect x="192" y="192" width="1664" height="1664" rx="374" fill="url(#tile)"/>
   <rect x="200" y="200" width="1648" height="1648" rx="366" fill="none" stroke="url(#edge)" stroke-width="16"/>
   <g fill="none" stroke-width="160" clip-path="url(#body)">
-    <path stroke="#5fd9ff" d="M128 624H528C752 624 736 928 944 928S1136 624 1360 624H1920"/>
+    <path stroke="#ff2338" d="M128 624H528C752 624 736 928 944 928S1136 624 1360 624H1920"/>
     <path stroke="#fbfcff" d="M128 1200H1040Q1168 1200 1168 1328V1360Q1168 1488 1296 1488H1920"/>
   </g>
 </svg>

@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2048 2048">
   <!-- 256 px and up: a power rail sags, and the reset line falls. The body sits on Apple's 824/1024 icon grid. -->
   <defs>
-    <linearGradient id="tile" x2="0" y2="1"><stop stop-color="#221552"/><stop offset="1" stop-color="#0e052c"/></linearGradient>
-    <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#514699"/><stop offset="1" stop-color="#514699" stop-opacity=".35"/></linearGradient>
+    <linearGradient id="tile" x2="0" y2="1"><stop stop-color="#3d0810"/><stop offset="1" stop-color="#130204"/></linearGradient>
+    <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#7d2631"/><stop offset="1" stop-color="#7d2631" stop-opacity=".35"/></linearGradient>
     <clipPath id="body"><rect x="202" y="202" width="1644" height="1644" rx="370"/></clipPath>
   </defs>
   <rect x="202" y="202" width="1644" height="1644" rx="370" fill="url(#tile)"/>
   <rect x="205.5" y="205.5" width="1637" height="1637" rx="366.5" fill="none" stroke="url(#edge)" stroke-width="7"/>
   <g fill="none" stroke-width="164" clip-path="url(#body)">
-    <path stroke="#5fd9ff" d="M119.8 629.44H530.8C760.96 629.44 744.52 925.36 941.8 925.36S1122.64 629.44 1352.8 629.44H1928.2"/>
+    <path stroke="#ff2338" d="M119.8 629.44H530.8C760.96 629.44 744.52 925.36 941.8 925.36S1122.64 629.44 1352.8 629.44H1928.2"/>
     <path stroke="#fbfcff" d="M119.8 1204.84H1040.44Q1155.52 1204.84 1155.52 1319.92V1352.8Q1155.52 1467.88 1270.6 1467.88H1928.2"/>
   </g>
 </svg>

@@ -2,7 +2,7 @@
 (() => {
   const canvas = document.getElementById("decode"), g = canvas.getContext("2d");
   const [busBar, baseBar, readout, about] = ["bus", "base", "readout", "about"].map(id => document.getElementById(id));
-  const C = { mask: "#100d15", grid: "#231d2c", text: "#efebf4", muted: "#a79eb6", gold: "#f2c66d", logic: "#62d0f5" };
+  const C = { mask: "#070707", grid: "#1a1a1a", text: "#f4f4f4", muted: "#aaaaaa", gold: "#f2c66d", logic: "#62d0f5" };
   const ABOUT = [
     ["A flash chip answers a read. Switch to ASCII to see what is stored in it.", "A flash chip answers a read. Someone signed their work."],
     "The board asks the sensor at address 0x48 for a reading, and gets two bytes back.",
