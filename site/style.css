@@ -1,4 +1,4 @@
-/* The app's own palette: neutral near-black, red for the main button, gold for what is traced or selected, warm rails, cool logic. */
+/* The app's own palette: neutral near-black, white for the main button, gold for what is traced or selected, warm rails, cool logic. */
 @font-face { font-family: Plex; font-weight: 400; src: url(fonts/IBMPlexSans-Regular.ttf); font-display: swap; }
 @font-face { font-family: Plex; font-weight: 600; src: url(fonts/IBMPlexSans-SemiBold.ttf); font-display: swap; }
 @font-face { font-family: PlexMono; font-weight: 400; src: url(fonts/IBMPlexMono-Regular.ttf); font-display: swap; }
@@ -6,7 +6,7 @@
 :root {
   color-scheme: dark;
   --mask: #070707; --panel: #0e0e0e; --raised: #1e1e1e; --line: #2f2f2f;
-  --text: #f4f4f4; --muted: #aaaaaa; --gold: #f2c66d; --red: #ff2338;
+  --text: #f4f4f4; --muted: #aaaaaa; --gold: #f2c66d;
   --rail: #f59ac2; --logic: #62d0f5;
   --edge: max(clamp(20px, 5vw, 80px), (100vw - 1520px) / 2);
   --gap: clamp(112px, 15vw, 240px);
@@ -38,8 +38,8 @@ nav { display: flex; align-items: center; gap: clamp(16px, 2.6vw, 38px); font-si
 nav a:not(.button) { color: var(--muted); text-decoration: none; padding: 8px 0; }
 nav a:not(.button):hover { color: var(--text); }
 
-.button { display: inline-flex; align-items: center; min-height: 50px; padding: 0 24px; border-radius: 10px; background: var(--red); color: var(--mask); font-weight: 600; text-decoration: none; white-space: nowrap; transition: background .15s; }
-.button:hover { background: #ff5263; }
+.button { display: inline-flex; align-items: center; min-height: 50px; padding: 0 24px; border-radius: 10px; background: var(--text); color: var(--mask); font-weight: 600; text-decoration: none; white-space: nowrap; transition: background .15s; }
+.button:hover { background: #d9d9d9; }
 .button.quiet { background: var(--raised); color: var(--text); }
 .button.quiet:hover { background: var(--line); }
 .button.small { min-height: 42px; padding: 0 18px; }
