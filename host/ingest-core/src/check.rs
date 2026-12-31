@@ -42,6 +42,9 @@ struct Checker {
     synced: bool,
     /// Arrival and ticks of the first and the latest data.
     span: Option<[(Duration, u64); 2]>,
+    /// Ticks of the first HELLO of this boot. A probe also sends what it kept from before,
+    /// and that says nothing about the pace of its clock.
+    since: u64,
     worst_lead: i128,
 }
 
@@ -70,7 +73,7 @@ impl Checker {
             });
         };
         let (kind, items, end) = match p {
-            Payload::Hello(hello) => return self.hello(&hello),
+            Payload::Hello(hello) => return self.hello(&hello, h.ticks),
             Payload::Sync(_) => {
                 self.synced |= h.flags & sync_flags::REPLY != 0;
                 return;
@@ -95,8 +98,10 @@ impl Checker {
         if self.host_clock {
             self.worst_lead = self.worst_lead.max(end as i128 - at.as_nanos() as i128);
         }
-        let first = self.span.map_or((at, end), |s| s[0]);
-        self.span = Some([first, (at, end)]);
+        if end >= self.since {
+            let first = self.span.map_or((at, end), |s| s[0]);
+            self.span = Some([first, (at, end)]);
+        }
         let Some(s) = self.streams.get_mut(&h.channel) else {
             return self.error(format!("data on channel {}, which the HELLO does not list", h.channel));
         };
@@ -116,13 +121,14 @@ impl Checker {
         s.end = s.end.max(end);
     }
 
-    fn hello(&mut self, h: &Hello<'_>) {
+    fn hello(&mut self, h: &Hello<'_>, ticks: u64) {
         let d = h.device;
         let list: Vec<_> = h.streams().collect();
         if self.boots.last() != Some(&d.boot_id) {
             self.boots.push(d.boot_id);
             // Another boot starts another clock.
             self.span = None;
+            self.since = ticks;
             self.streams.values_mut().for_each(|s| s.end = 0);
         }
         if self.tick_hz.is_none() {
@@ -221,6 +227,7 @@ pub fn check(uri: &str, seconds: f64) -> io::Result<Report> {
         boots: vec![],
         synced: false,
         span: None,
+        since: 0,
         worst_lead: 0,
     };
     let (mut rx, mut buf, mut wire) = (Deframer::new(), vec![0; 16 * 1024], [0; MAX_WIRE]);

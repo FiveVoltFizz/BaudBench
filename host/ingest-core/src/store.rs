@@ -205,6 +205,10 @@ impl Segment {
     pub fn end(&self) -> Ns {
         self.t0 + (self.len as f64 * self.dt) as Ns
     }
+    /// Whether `next` starts where this one ends, apart from the rounding of ticks.
+    pub fn meets(&self, next: &Segment) -> bool {
+        ((next.t0 - self.end()) as f64).abs() < (self.dt.min(next.dt) * 0.75).max(2_000.0)
+    }
     pub fn time_of(&self, index: usize) -> Ns {
         self.t0 + ((index - self.first) as f64 * self.dt) as Ns
     }
@@ -328,6 +332,11 @@ e", 0,
         a.push(1001, 100.0, [2000u16; 10].into_iter());
         a.push(5000, 100.0, [3000u16; 10].into_iter());
         assert_eq!(a.segments.len(), 2);
+        assert!(!a.segments[0].meets(&a.segments[1]));
+        a.push(6_000, 2_500_000.0, [3000u16].into_iter());
+        assert!(a.segments[1].meets(&a.segments[2]), "another pace, but no hole");
+        a.push(9_000_000, 2_500_000.0, [3000u16].into_iter());
+        assert!(!a.segments[2].meets(&a.segments[3]));
         assert_eq!(a.min_max(500..1500), Some((1.0, 2.0)));
         assert_eq!(a.value_at(3000), None);
         assert_eq!(a.value_at(5100), Some(3.0));

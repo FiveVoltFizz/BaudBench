@@ -38,6 +38,15 @@ After changing the protocol:
 cargo run -p bbench-protocol --features std --bin bbench-protogen
 ```
 
+It also updates the copy of the C header in the Arduino library.
+
+## Arduino library
+
+`host/ingest-core/tests/arduino.rs` compiles it with the computer's own C++ compiler,
+with [stand-ins](../fw/arduino/test/shim) for the Arduino core, and connects the engine
+to it. This needs no board and runs with the other tests. CI also compiles the example
+for both chips.
+
 ## App icon
 
 `host/desktop-app/icon` holds one SVG per size range, because fine lines blur away

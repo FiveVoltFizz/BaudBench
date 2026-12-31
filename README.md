@@ -92,6 +92,19 @@ does. The [guide](docs/plugins.md) covers both, and `bbench check` tells you wha
 wrong with a source you are writing. Plugins run with your permissions, so install
 only those you trust.
 
+### Debug your own code
+
+The [Arduino library](docs/arduino.md) shows a running sketch from the inside: variables,
+states, how long a block takes and log lines, over Wi-Fi or serial, on the same clock as
+your probes. One switch removes all of it from a release build. It is for the ESP32 and
+ESP8266, and has not run on a real board yet.
+
+```cpp
+BB_SCOPE("control loop");
+BB_VALUE("speed", rpm, 0, 6000, "rpm");
+BB_LOG("motor on");
+```
+
 ### Shortcuts
 
 | Key | Action |
@@ -118,6 +131,7 @@ On macOS, use `Cmd` instead of `Ctrl`.
 | [24 MHz 8-channel logic analyzer](docs/setup.md#24-mhz-8-channel-logic-analyzers) (HiLetgo and other Saleae clones), via `sigrok-cli` | 8 lines at up to 24 MS/s | Tested against a stand-in for `sigrok-cli` |
 | Other sigrok logic analyzers | Up to 16 lines | Tested against a stand-in for `sigrok-cli` |
 | Rigol oscilloscope over the network, via a [plugin](plugins/scpi-scope) | What is on its screen, up to 4 channels | Tested against a stand-in for the scope |
+| Your own ESP32 or ESP8266 sketch, with the [library](docs/arduino.md) | Variables, states, timings and logs | Tested on a computer, not yet run on hardware |
 | Your own hardware | Anything a script can read or a board can print | [How to add it](docs/plugins.md) |
 | [Digilent Digital Discovery](docs/setup.md#digilent-digital-discovery) | Up to 32 lines, 8 of them at 20 MS/s | Tested against a stand-in for the SDK |
 | Digilent Analog Discovery | Analog inputs; digital inputs are not supported yet | Tested against a stand-in for the SDK |
@@ -185,7 +199,7 @@ the UI from recordings without any hardware.
 | Folder | Contents |
 |---|---|
 | [`protocol/`](protocol) | Wire format, generated C header, golden test vectors |
-| [`fw/`](fw) | Capture cores, transports, and one crate per chip in `targets/` |
+| [`fw/`](fw) | Capture cores, transports, one crate per chip in `targets/`, and the Arduino library |
 | [`host/`](host) | Ingest engine and CLI, built-in instrument plugins, timeline, desktop app |
 | [`plugins/`](plugins) | Example plugins to copy: a template, an oscilloscope, an Arduino sketch |
 | [`fixtures/`](fixtures) | Recordings with known faults, for tests and UI work |
@@ -196,6 +210,7 @@ the UI from recordings without any hardware.
 - [Setup](docs/setup.md): install, drivers, flashing and connection addresses
 - [Board safety](docs/board-safety.md): limits and protection, before you connect anything
 - [Add your own hardware](docs/plugins.md): plugins and JSON lines, in any language
+- [Debug a running sketch](docs/arduino.md): the Arduino library
 - [Wire format](docs/wire-spec.md): the protocol, byte by byte
 - [Porting](docs/porting.md): bring the firmware to another microcontroller
 - [Development](docs/development.md): how the code is laid out, fixtures and checks

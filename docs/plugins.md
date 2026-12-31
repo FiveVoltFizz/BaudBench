@@ -7,6 +7,7 @@ port. You don't need to change or rebuild BaudBench.
 | Your hardware | Do this |
 |---|---|
 | A microcontroller you can program | Print [JSON lines](#json-lines) over serial or TCP. No plugin needed: start from the [Arduino sketch](../plugins/arduino/telemetry/telemetry.ino) |
+| A sketch you are debugging on an ESP32 or ESP8266 | Add the [library](arduino.md) |
 | An instrument with an open interface: SCPI, HTTP, a Python package | Write a [plugin](#write-a-plugin) that prints JSON lines. Start from the [oscilloscope](../plugins/scpi-scope/scope.py) |
 | A USB logic analyzer | Use the built-in sources if [sigrok supports it](https://sigrok.org/wiki/Supported_hardware). Otherwise write a plugin |
 | Millions of samples or edges per second, or timing to the microsecond | Send [binary frames](#binary-frames) |

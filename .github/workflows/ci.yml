@@ -38,7 +38,35 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo run -p bbench-protocol --features std --bin bbench-protogen --locked
-      - run: git diff --exit-code -- protocol
+      - run: git diff --exit-code -- protocol fw/arduino
+
+  arduino:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - core: esp32:esp32
+            board: esp32:esp32:esp32s3
+            index: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          - core: esp8266:esp8266
+            board: esp8266:esp8266:nodemcuv2
+            index: https://arduino.esp8266.com/stable/package_esp8266com_index.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS: ${{ matrix.index }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - run: arduino-cli core update-index && arduino-cli core install ${{ matrix.core }}
+      - name: Compile the example with telemetry on, then off
+        run: |
+          for on in 1 0; do
+            sed -i "s/^#define BAUDBENCH_DEBUG .*/#define BAUDBENCH_DEBUG $on/" fw/arduino/BaudBench/examples/LiveDebug/LiveDebug.ino
+            arduino-cli compile --fqbn ${{ matrix.board }} --warnings all --library fw/arduino/BaudBench --build-path "build$on" fw/arduino/BaudBench/examples/LiveDebug
+          done
+          grep -q "control loop" build1/LiveDebug.ino.bin
+          ! grep -q "control loop" build0/LiveDebug.ino.bin
 
   rp2040:
     runs-on: ubuntu-latest

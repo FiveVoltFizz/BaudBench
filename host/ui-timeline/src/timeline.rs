@@ -12,7 +12,7 @@ use bbench_ingest::{
     analyze::{Place, fmt_ns},
     decode::{Decoder, Decoders, Format, Kind, Mark},
     session::{Incident, StreamData},
-    store::{AnalogStore, EdgeStore, Severity, UartStore},
+    store::{AnalogStore, EdgeStore, Segment, Severity, UartStore},
 };
 use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
@@ -505,12 +505,23 @@ fn analog(
     let inner = r.shrink2(vec2(0.0, 6.0));
     let y = |v: f64| inner.bottom() - ((v - lo) / (hi - lo)) as f32 * inner.height();
     let glow = if theme.dark { 0.16 } else { 0.0 };
+    let mut before: Option<&Segment> = None;
     for seg in a.segments_in(window.clone()) {
+        let level = |k: usize| y(a.volts(a.raw()[k]));
+        // Readings that come one at a time are a segment each. They hold until the next.
+        if let Some(b) = before.filter(|b| b.meets(seg)) {
+            let x = sc.x(clock.to_session(seg.t0));
+            tr.line(pos2(x, level(b.first + b.len - 1)), pos2(x, level(seg.first)), 1.6, color, glow);
+        }
+        before = Some(seg);
         if seg.dt / sc.ns_per_pt >= 1.0 {
             let mut i = AnalogStore::indices(seg, &window);
             i = i.start.saturating_sub(1).max(seg.first)..(i.end + 1).min(seg.first + seg.len);
             let pts: Vec<Pos2> = i.map(|k| pos2(sc.x(clock.to_session(seg.time_of(k))), y(a.volts(a.raw()[k])))).collect();
             pts.windows(2).for_each(|w| tr.line(w[0], w[1], 1.6, color, glow));
+            let last = seg.first + seg.len - 1;
+            let from = pos2(sc.x(clock.to_session(seg.time_of(last))), level(last));
+            tr.line(from, pos2(sc.x(clock.to_session(seg.end())), from.y), 1.6, color, glow);
             if seg.dt / sc.ns_per_pt > 9.0 {
                 pts.iter().for_each(|&q| tr.line(q, q, 4.5, color, 0.0));
             }
