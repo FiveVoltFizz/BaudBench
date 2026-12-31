@@ -36,7 +36,8 @@ if grep -raqF "$HOME" "$app"; then
     grep -ralF "$HOME" "$app" >&2
     exit 1
 fi
-cp host/desktop-app/icon/out/BaudBench.icns "$app/Contents/Resources/"
+# macOS 26 and later use the layered icon in Assets.car, older versions the other.
+cp host/desktop-app/icon/out/{BaudBench.icns,Assets.car} "$app/Contents/Resources/"
 cp LICENSE-MIT LICENSE-APACHE "$app/Contents/Resources/"
 python3 packaging/licenses.py "${targets[@]}" > "$app/Contents/Resources/THIRD-PARTY-LICENSES.txt"
 
@@ -49,6 +50,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>BaudBench</string>
     <key>CFBundleExecutable</key><string>baudbench</string>
     <key>CFBundleIconFile</key><string>BaudBench</string>
+    <key>CFBundleIconName</key><string>BaudBench</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${version%%-*}</string>
     <key>CFBundleVersion</key><string>${version%%-*}</string>

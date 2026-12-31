@@ -52,6 +52,12 @@ fn main() -> eframe::Result {
 
 /// The rest of the set, and the drawings behind it, are in `icon/`.
 fn icon() -> egui::IconData {
+    // An empty one leaves the Dock the icon of the app bundle, which macOS shapes like all others.
+    let bundled =
+        cfg!(target_os = "macos") && std::env::current_exe().is_ok_and(|p| p.parent().is_some_and(|p| p.ends_with("Contents/MacOS")));
+    if bundled {
+        return egui::IconData::default();
+    }
     // Only one image can be set here. Windows and X11 show it smaller than the Dock does, so they get a simpler one.
     let png: &[u8] =
         if cfg!(target_os = "macos") { include_bytes!("../icon/out/dock.png") } else { include_bytes!("../icon/out/window.png") };

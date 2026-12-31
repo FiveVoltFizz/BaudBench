@@ -51,7 +51,7 @@ for both chips.
 ## App icon
 
 `host/desktop-app/icon` holds one SVG per size range, because fine lines blur away
-when a large icon is shrunk. After editing one, render the set on a Mac:
+when a large icon is shrunk. After editing one, render the set on a Mac with Xcode:
 
 ```bash
 cd host/desktop-app/icon && cargo run --release
@@ -64,9 +64,11 @@ cd host/desktop-app/icon && cargo run --release
 | `small.svg` | 32 to 48 px, and 64 px on Windows and Linux |
 | `medium.svg` | 64 px on macOS, and 128 px |
 | `full.svg` | 256 px and up |
+| `BaudBench.icon` | Every size on macOS 26 and later, which shape and shade it themselves |
 
-The app loads `out/dock.png` or `out/window.png` while it runs. `packaging/macos.sh` puts
-`out/BaudBench.icns` into the Mac app, and `host/windows-exe.rs` puts `out/BaudBench.ico`
+The app loads `out/window.png` while it runs, or `out/dock.png` on a Mac when started
+outside its bundle. `packaging/macos.sh` puts `out/BaudBench.icns` and `out/Assets.car` into
+the Mac app, and `host/windows-exe.rs` puts `out/BaudBench.ico`
 into the Windows programs. The Linux `hicolor` folder is ready for installers.
 
 The website has its own copies: `site/icon.svg` is `small.svg`, `site/mark.svg` is the

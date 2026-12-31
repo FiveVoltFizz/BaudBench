@@ -1,4 +1,4 @@
-//! Renders the icon set from the SVGs: `cargo run --release`, on a Mac for `iconutil`.
+//! Renders the icon set from the SVGs: `cargo run --release`, on a Mac with Xcode for `iconutil` and `actool`.
 //!
 //! One drawing cannot serve both 16 px and 1024 px, so each size uses the drawing made for it.
 
@@ -59,6 +59,24 @@ fn main() -> Result {
     if !status.success() {
         return Err("iconutil failed".into());
     }
+
+    // macOS 26 and later draw the icon from its layers, in the shape every app has there.
+    // They put a grey frame around small images of any other shape, such as those above.
+    let layers = dir.join("target/layers");
+    fs::create_dir_all(&layers)?;
+    let status = Command::new("xcrun")
+        .arg("actool")
+        .arg(dir.join("BaudBench.icon"))
+        .arg("--compile")
+        .arg(&layers)
+        .args(["--app-icon", "BaudBench", "--platform", "macosx", "--minimum-deployment-target", "11.0"])
+        .arg("--output-partial-info-plist")
+        .arg(layers.join("Info.plist"))
+        .status()?;
+    if !status.success() {
+        return Err("actool failed".into());
+    }
+    fs::copy(layers.join("Assets.car"), out.join("Assets.car"))?;
 
     let mut ico = ico::IconDir::new(ico::ResourceType::Icon);
     for px in [16, 20, 24, 32, 40, 48, 64, 128, 256] {
