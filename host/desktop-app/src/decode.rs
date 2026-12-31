@@ -70,7 +70,9 @@ pub fn format_buttons(ui: &mut Ui, theme: &Theme, now: Option<Format>) -> Option
         let on = now == Some(v);
         let text = RichText::new(short).font(sans(12.5)).color(if on { theme.gold } else { theme.muted });
         let fill = if on { theme.gold.gamma_multiply(0.16) } else { theme.raised };
-        if ui.add(egui::Button::new(text).fill(fill)).clicked() {
+        let r = ui.add(egui::Button::new(text).fill(fill));
+        theme.hover(ui, &r, theme.text, 6);
+        if r.clicked() {
             picked = Some(v);
         }
     }
@@ -199,7 +201,9 @@ fn card(
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let tool = |ui: &mut Ui, glyph: &str, hint: &str| {
-                ui.add(egui::Button::new(RichText::new(glyph).size(15.0).color(theme.muted)).frame(false)).on_hover_text(hint).clicked()
+                let r = ui.add(egui::Button::new(RichText::new(glyph).size(15.0).color(theme.muted)).frame(false));
+                theme.hover_icon(ui, &r);
+                r.on_hover_text(hint).clicked()
             };
             remove = tool(ui, icon::TRASH, "Remove this decoder");
             let caret = if open { icon::CARET_UP } else { icon::CARET_DOWN };

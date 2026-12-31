@@ -496,7 +496,9 @@ impl Console {
             let r = Rect::from_center_size(area_rect.center_bottom() - vec2(0.0, 30.0), vec2(160.0, 30.0));
             let text = egui::RichText::new(format!("{}  Jump to latest", egui_phosphor::regular::ARROW_DOWN)).color(theme.text);
             let button = egui::Button::new(text).fill(theme.raised).stroke(egui::Stroke::new(1.0, theme.faint)).corner_radius(15);
-            view.follow = ui.put(r, button).clicked();
+            let r = ui.put(r, button);
+            theme.hover(ui, &r, theme.text, 15);
+            view.follow = r.clicked();
         }
         ui.painter().hline(area_rect.x_range(), area_rect.top(), egui::Stroke::new(1.0, theme.line));
         true

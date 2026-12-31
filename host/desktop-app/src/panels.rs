@@ -55,14 +55,12 @@ pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View
                             ui.add(egui::Label::new(RichText::new(&src.name).font(bold(13.5)).color(theme.text)).truncate());
                         },
                     );
-                    if let (Some(e), true) = (engine, close > 0.0)
-                        && ui
-                            .add(egui::Button::new(RichText::new(icon::PLUGS).size(14.0).color(theme.muted)).frame(false))
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text("Disconnect")
-                            .clicked()
-                    {
-                        e.disconnect(si);
+                    if let (Some(e), true) = (engine, close > 0.0) {
+                        let r = ui.add(egui::Button::new(RichText::new(icon::PLUGS).size(14.0).color(theme.muted)).frame(false));
+                        theme.hover_icon(ui, &r);
+                        if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Disconnect").clicked() {
+                            e.disconnect(si);
+                        }
                     }
                 });
                 if src.state == LinkState::Down {

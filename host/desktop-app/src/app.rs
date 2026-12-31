@@ -369,7 +369,11 @@ impl App {
                 let b = if on { b.fill(theme.gold.gamma_multiply(0.16)) } else { b };
                 let label = commands::TABLE.iter().find(|t| t.0 == c).map_or("", |t| t.2);
                 let hint = commands::shortcut(ui.ctx(), c).map_or(label.to_owned(), |s| format!("{label}  {s}"));
-                ui.add_enabled(enabled, b).on_hover_text(hint).clicked()
+                let r = ui.add_enabled(enabled, b);
+                if on {
+                    theme.hover(ui, &r, theme.text, 6);
+                }
+                r.on_hover_text(hint).clicked()
             };
             // In a narrow window the words give way, so that every button stays in reach.
             let room = ui.available_width() - titlebar::BUTTONS;

@@ -33,6 +33,10 @@ const fn rgb(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
+/// How much of the ink covers a button under the pointer, and while it is held down.
+const HOVERED: f32 = 0.14;
+const PRESSED: f32 = 0.24;
+
 impl Theme {
     pub fn dark() -> Self {
         Self {
@@ -98,6 +102,19 @@ impl Theme {
         }
     }
 
+    /// Lay a translucent tint in `ink` over a button that is hovered or pressed. Buttons without
+    /// a color of their own get the same look from [`Self::apply`].
+    pub fn hover(&self, ui: &egui::Ui, r: &egui::Response, ink: Color32, corner: u8) {
+        if r.hovered() {
+            let strength = if r.is_pointer_button_down_on() { PRESSED } else { HOVERED };
+            ui.painter().rect_filled(r.rect, corner, ink.gamma_multiply(strength));
+        }
+    }
+    /// The same for a button that is only an icon, with some room around it.
+    pub fn hover_icon(&self, ui: &egui::Ui, r: &egui::Response) {
+        self.hover(ui, &r.clone().with_new_rect(r.rect.expand(4.0)), self.text, 5);
+    }
+
     pub fn apply(&self, ctx: &egui::Context) {
         let mut v = if self.dark { Visuals::dark() } else { Visuals::light() };
         v.panel_fill = self.panel;
@@ -111,23 +128,24 @@ impl Theme {
         v.hyperlink_color = self.gold;
         v.selection.bg_fill = self.gold.gamma_multiply(0.28);
         v.selection.stroke = Stroke::new(1.0, self.gold);
+        let over = |strength| self.raised.lerp_to_gamma(self.text, strength);
         let w = &mut v.widgets;
         for (s, bg, fg) in [
             (&mut w.noninteractive, self.panel, self.text),
             (&mut w.inactive, self.raised, self.text),
-            (&mut w.hovered, self.line, self.text),
-            (&mut w.active, self.line, self.gold),
+            (&mut w.hovered, over(HOVERED), self.text),
+            (&mut w.active, over(PRESSED), self.text),
             (&mut w.open, self.raised, self.text),
         ] {
             s.bg_fill = bg;
             s.weak_bg_fill = bg;
             s.fg_stroke = Stroke::new(1.0, fg);
+            // An outline in one state only would change the size of buttons with a border of their own.
             s.bg_stroke = Stroke::NONE;
             s.corner_radius = CornerRadius::same(6);
             s.expansion = 0.0;
         }
         w.noninteractive.bg_stroke = Stroke::new(1.0, self.line);
-        w.hovered.bg_stroke = Stroke::new(1.0, self.faint);
         ctx.set_theme(if self.dark { egui::Theme::Dark } else { egui::Theme::Light });
         ctx.all_styles_mut(|s| {
             s.visuals = v.clone();

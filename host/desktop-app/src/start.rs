@@ -226,7 +226,9 @@ impl Connect {
 pub fn primary(ui: &mut Ui, theme: &Theme, text: &str) -> egui::Response {
     // Neutral, so that color is left to data and state: white in the dark theme, black in the light one.
     let fill = if theme.dark { theme.text } else { egui::Color32::from_gray(0x0E) };
-    ui.add(egui::Button::new(RichText::new(text).font(bold(13.5)).color(theme.mask)).fill(fill))
+    let r = ui.add(egui::Button::new(RichText::new(text).font(bold(13.5)).color(theme.mask)).fill(fill));
+    theme.hover(ui, &r, theme.mask, 6);
+    r
 }
 
 fn scenario_row(ui: &mut Ui, theme: &Theme, s: &ScenarioInfo) -> egui::Response {

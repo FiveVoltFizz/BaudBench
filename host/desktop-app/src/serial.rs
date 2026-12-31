@@ -155,7 +155,9 @@ fn header(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View, co
                         }
                         if let Some(e) = engine.filter(|_| src.state != LinkState::Closed) {
                             let b = egui::Button::new(RichText::new(icon::PLUGS).size(15.0).color(theme.muted)).frame(false);
-                            if ui.add(b).on_hover_text("Disconnect").clicked() {
+                            let r = ui.add(b);
+                            theme.hover_icon(ui, &r);
+                            if r.on_hover_text("Disconnect").clicked() {
                                 e.disconnect(i);
                             }
                         }
