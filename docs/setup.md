@@ -52,6 +52,14 @@ which waits for a carrier signal; the app lists only the former.
 
 ### Windows
 
+The zip in [Releases](https://github.com/FiveVoltFizz/BaudBench/releases) needs no Rust.
+Extract all of it and keep the files together, because the app looks for its firmware and
+helpers next to itself. It is not code signed, so SmartScreen may warn at the first start:
+choose **More info**, then **Run anyway**.
+
+The "Windows package" workflow on GitHub builds these programs. The firmware folder is
+added from `packaging/firmware.sh`.
+
 Windows 10 and later drive the probes with the built-in `usbser.sys`. Adapters may
 need the CP210x or CH340 driver from their vendor.
 

@@ -14,9 +14,9 @@ A log tells you the board rebooted. It can't tell you that the 3.3 V rail dipped
 and draws it, so you know whether to look at a rail, a net or a line of firmware.
 
 > [!NOTE]
-> **Version 0.0.4-alpha.** The app runs on macOS, with simulated boards and
-> recordings. Nothing has been verified on real hardware yet, and Windows and Linux
-> are untested. Addresses, file formats and the plugin interface may still change.
+> **Version 0.0.5-alpha.** The app runs on macOS and Windows, with simulated boards
+> and recordings. Nothing has been verified on real hardware yet, Windows has seen little
+> use, and Linux is untested. Addresses, file formats and the plugin interface may still change.
 > See [what works today](#what-works-today).
 
 ## Try it in a minute, no hardware needed
@@ -27,7 +27,11 @@ Applications. It runs on Apple silicon and Intel, macOS 11 or later. macOS block
 first start, because Apple has not checked this app:
 [allow it once](docs/setup.md#macos).
 
-**Anywhere else, or to build it yourself,** install [Rust](https://rustup.rs) 1.95 or newer. On Linux, also install
+**On Windows**, download the zip from the same page, extract all of it and run
+`baudbench.exe`. It needs 64-bit Windows 10 or later.
+[SmartScreen may warn](docs/setup.md#windows) at the first start.
+
+**On Linux, or to build it yourself,** install [Rust](https://rustup.rs) 1.95 or newer. On Linux, also install
 [a few packages](docs/setup.md#linux). Then:
 
 ```bash

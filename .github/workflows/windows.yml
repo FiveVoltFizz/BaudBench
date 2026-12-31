@@ -1,0 +1,50 @@
+# The Windows programs for a release, started by hand. The probe firmware is not in
+# here: add target/firmware from packaging/firmware.sh, so that every release has the same.
+name: Windows package
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build
+        run: |
+          # No separate Visual C++ runtime, and no folder names of this machine in panic messages.
+          export RUSTFLAGS="-C target-feature=+crt-static --remap-path-prefix=$(cygpath -w "$PWD")=baudbench --remap-path-prefix=$(cygpath -w ~/.cargo)=cargo"
+          cargo build --release --locked --target x86_64-pc-windows-msvc \
+              -p baudbench -p bbench-ingest -p bbench-probe-sigrok -p bbench-probe-digilent
+      - name: Put it together
+        env:
+          PYTHONUTF8: 1
+          # The firmware folders ask for other toolchains, which reading their licenses does not need.
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          mkdir package
+          cp target/x86_64-pc-windows-msvc/release/{baudbench.exe,bbench.exe,bbench-probe-sigrok.exe,bbench_probe_digilent.dll} package/
+          cp LICENSE-MIT LICENSE-APACHE package/
+          python packaging/licenses.py x86_64-pc-windows-msvc > package/THIRD-PARTY-LICENSES.txt
+      - name: Try it
+        run: |
+          package/bbench.exe report fixtures/brownout-bootloop.bbench | tee report.txt
+          grep -q "VDD_3V3" report.txt
+          timeout 60 package/baudbench.exe fixtures/brownout-bootloop.bbench --incident 2 --shot shot.png || echo "::warning::No picture of the app on this machine"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: package
+          if-no-files-found: error
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-picture
+          path: shot.png
+          if-no-files-found: ignore
