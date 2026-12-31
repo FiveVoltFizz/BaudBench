@@ -112,6 +112,14 @@ impl Engine {
         let _ = self.tx.send(Msg::Record(Record::Align { src: source as u8, by_ns }));
     }
 
+    /// Move a source to a place in the list. `None` disconnects it and takes it off.
+    pub fn arrange(&self, source: usize, at: Option<usize>) {
+        if at.is_none() {
+            self.disconnect(source);
+        }
+        let _ = self.tx.send(Msg::Record(Record::Arrange { src: source as u8, at: at.map(|a| a as u8) }));
+    }
+
     fn command(&self, source: usize, ty: FrameType, channel: u8, payload: &[u8]) {
         let mut wire = [0; MAX_WIRE];
         if let (Some(h), Ok(n)) = (self.handles.get(source), encode_frame(FrameHeaderV1::new(ty, channel, 0, 0, 0), &[payload], &mut wire))

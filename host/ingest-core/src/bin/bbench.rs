@@ -95,7 +95,8 @@ fn decode(f: &Path, format: &str) -> Res {
     if d.buses.is_empty() {
         return Err("no line is named like part of a bus, such as SCL and SDA".into());
     }
-    let mut rows: Vec<_> = d.buses.iter().flat_map(|b| (0..).map_while(|i| b.packet(i)).map(move |p| (b, p))).collect();
+    let mut rows: Vec<_> =
+        d.buses.iter().filter(|b| s.is_shown(b.source)).flat_map(|b| (0..).map_while(|i| b.packet(i)).map(move |p| (b, p))).collect();
     let at = |b: &bbench_ingest::decode::Decoder, t| s.sources[b.source].clock.to_session(t);
     rows.sort_by_key(|(b, p)| at(b, p.t0));
     let mut out = std::io::stdout().lock();
@@ -248,7 +249,7 @@ fn report(p: &Path) -> Res {
 
 fn print_report(s: &Session) {
     println!("{} of data\n", fmt_ns(s.end));
-    for src in &s.sources {
+    for (_, src) in s.shown() {
         println!("{}  [{}]  {:?}  {:?}", src.name, src.uri, src.state, src.clock.quality());
         if !src.detail.is_empty() {
             println!("  {}", src.detail);

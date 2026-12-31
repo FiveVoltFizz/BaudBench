@@ -121,6 +121,10 @@ BB_LOG("motor on");
 
 On macOS, use `Cmd` instead of `Ctrl`.
 
+In the Probes panel, drag a probe to move it: its lanes on the timeline follow. Right-click
+it to remove it. That disconnects it and hides what it recorded, until you bring it back at
+the bottom of the panel. The recording you save still contains the hidden data.
+
 ## What works today
 
 | Source | Captures | Status |

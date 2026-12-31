@@ -1307,6 +1307,8 @@ pub struct Decoders {
     /// One per serial port, for reading its bytes instead of its text.
     ports: Vec<Decoder>,
     seen: HashSet<(usize, usize)>,
+    /// Buses that another probe already covers: its number, then what to add without it.
+    covered: Vec<(usize, usize, usize, Protocol)>,
     ids: usize,
     /// Bumped whenever a result may have changed.
     pub revision: u64,
@@ -1358,8 +1360,12 @@ impl Decoders {
                                 p.lines().iter().filter_map(|l| g.names.get(*l).cloned()).collect()
                             };
                             let mine = nets(s, source, stream, &p);
-                            if !self.buses.iter().any(|d| d.source != source && nets(s, d.source, d.stream, &d.protocol) == mine) {
-                                self.add(source, stream, p);
+                            let same = |d: &&Decoder| d.source != source && nets(s, d.source, d.stream, &d.protocol) == mine;
+                            match self.buses.iter().filter(|d| s.is_shown(d.source)).find(same).map(|d| d.source) {
+                                Some(by) => self.covered.push((by, source, stream, p)),
+                                None => {
+                                    self.add(source, stream, p);
+                                }
                             }
                         }
                     }
@@ -1370,6 +1376,11 @@ impl Decoders {
                     StreamData::Adc(_) => {}
                 }
             }
+        }
+        let (free, covered): (Vec<_>, Vec<_>) = std::mem::take(&mut self.covered).into_iter().partition(|c| !s.is_shown(c.0));
+        self.covered = covered;
+        for (_, source, stream, p) in free {
+            self.add(source, stream, p);
         }
         let share = BUDGET / self.buses.len().max(1);
         let mut done = true;

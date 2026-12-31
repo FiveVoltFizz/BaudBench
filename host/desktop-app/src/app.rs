@@ -11,7 +11,7 @@ use bbench_ingest::{
     Engine, Session,
     decode::{Decoders, Format},
     link::Uri,
-    record::{self, LinkState},
+    record::{self, LinkState, Record},
     session::{Incident, StreamData},
     sim::{self, Role, SCENARIOS},
 };
@@ -544,8 +544,7 @@ struct Tabs<'a> {
     input: &'a mut serial::Input,
     theme: &'a Theme,
     gpu: bool,
-    /// Source whose network settings to open.
-    action: Option<usize>,
+    action: Option<panels::Action>,
 }
 
 impl Tabs<'_> {
@@ -593,12 +592,12 @@ impl Tabs<'_> {
                 });
             });
         });
-        let target =
-            self.engine.and_then(|e| {
-                self.s.sources.iter().enumerate().filter(|(_, s)| s.can_transmit()).find_map(|(i, s)| {
-                    s.streams.iter().find(|x| matches!(x.data, StreamData::Uart(_))).map(|x| (e, i, x.id, x.name.clone()))
-                })
-            });
+        let target = self.engine.and_then(|e| {
+            self.s
+                .shown()
+                .filter(|(_, s)| s.can_transmit())
+                .find_map(|(i, s)| s.streams.iter().find(|x| matches!(x.data, StreamData::Uart(_))).map(|x| (e, i, x.id, x.name.clone())))
+        });
         let input = if target.is_some() { 36.0 } else { 0.0 };
         let size = vec2(ui.available_width(), ui.available_height() - input);
         ui.allocate_ui(size, |ui| self.console.show(ui, self.s, self.decoders, self.view, t));
@@ -786,8 +785,16 @@ impl eframe::App for App {
                 .show_inside(ui, &mut tabs);
             action = tabs.action;
         });
-        if let Some(source) = action {
-            self.overlay = Overlay::Wifi(Wifi::new(source));
+        match action {
+            None => {}
+            Some(panels::Action::Network(source)) => self.overlay = Overlay::Wifi(Wifi::new(source)),
+            Some(panels::Action::Arrange { source, at }) => {
+                match &self.engine {
+                    Some(e) => e.arrange(source, at),
+                    None => shared.write().unwrap().apply(&Record::Arrange { src: source as u8, at: at.map(|a| a as u8) }),
+                }
+                ctx.request_repaint();
+            }
         }
 
         titlebar::edges(&ctx);

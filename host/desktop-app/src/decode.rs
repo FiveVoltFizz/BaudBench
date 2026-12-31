@@ -92,9 +92,7 @@ pub fn serial_box(ui: &mut Ui, view: &mut View) {
 
 pub fn show(ui: &mut Ui, s: &Session, engine: Option<&Engine>, d: &mut Decoders, view: &mut View, theme: &Theme) {
     let ports: Vec<(usize, usize, String)> = s
-        .sources
-        .iter()
-        .enumerate()
+        .shown()
         .flat_map(|(i, x)| x.streams.iter().enumerate().map(move |(j, st)| (i, j, x, st)))
         .filter(|x| matches!(x.3.data, StreamData::Gpio(_)))
         .map(|(i, j, x, _)| (i, j, x.name.clone()))
@@ -120,8 +118,9 @@ pub fn show(ui: &mut Ui, s: &Session, engine: Option<&Engine>, d: &mut Decoders,
             ui.label(RichText::new(text).color(theme.muted));
         }
         ui.add_space(6.0);
-        let (mut remove, mut changed, several) = (None, false, d.buses.len() > 1);
-        for b in &mut d.buses {
+        let shown = |b: &Decoder| s.is_shown(b.source);
+        let (mut remove, mut changed, several) = (None, false, d.buses.iter().filter(|b| shown(b)).count() > 1);
+        for b in d.buses.iter_mut().filter(|b| shown(b)) {
             ui.push_id(b.id, |ui| {
                 let before = (b.protocol(), b.format, b.source, b.stream);
                 egui::Frame::new().fill(theme.grid).corner_radius(8).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
@@ -141,11 +140,11 @@ pub fn show(ui: &mut Ui, s: &Session, engine: Option<&Engine>, d: &mut Decoders,
             d.touch();
         }
         let serial = |x: &bbench_ingest::session::Stream| matches!(x.data, StreamData::Uart(_));
-        if s.sources.iter().flat_map(|x| &x.streams).any(serial) {
+        if s.shown().flat_map(|(_, x)| &x.streams).any(serial) {
             ui.add_space(4.0);
             ui.label(RichText::new("Serial ports").font(bold(13.5)));
             row(ui, theme, "Show as", |ui| serial_box(ui, view));
-            for (i, src) in s.sources.iter().enumerate() {
+            for (i, src) in s.shown() {
                 for st in &src.streams {
                     let StreamData::Uart(u) = &st.data else { continue };
                     row(ui, theme, &st.name, |ui| {

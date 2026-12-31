@@ -205,7 +205,10 @@ pub struct Incident {
 
 #[derive(Default)]
 pub struct Session {
+    /// Everything refers to a source by its position here, so this never changes order.
     pub sources: Vec<Source>,
+    /// The sources to show, in the order the user gave them.
+    pub order: Vec<usize>,
     pub markers: Vec<Marker>,
     pub analyzer: Analyzer,
     /// Latest session time seen on any source.
@@ -231,7 +234,8 @@ impl Session {
             | Record::Link { src, .. }
             | Record::Frame { src, .. }
             | Record::BadFrames { src, .. }
-            | Record::Align { src, .. } => *src as usize,
+            | Record::Align { src, .. }
+            | Record::Arrange { src, .. } => *src as usize,
             Record::Marker { t_ns, text } => {
                 let i = self.markers.partition_point(|m| m.t <= *t_ns);
                 self.markers.insert(i, Marker { t: *t_ns, text: text.clone() });
@@ -242,6 +246,7 @@ impl Session {
             // Sources are numbered in order; anything else is a damaged file.
             if index == self.sources.len() {
                 self.sources.push(Source::new(uri.clone()));
+                self.order.push(index);
             }
             return;
         }
@@ -255,6 +260,12 @@ impl Session {
             Record::Align { by_ns, .. } => {
                 src.clock.nudge(*by_ns);
                 self.link_causes();
+            }
+            Record::Arrange { at, .. } => {
+                self.order.retain(|i| *i != index);
+                if let Some(at) = at {
+                    self.order.insert((*at as usize).min(self.order.len()), index);
+                }
             }
             Record::BadFrames { count, .. } => src.bad_frames += *count as u64,
             Record::Frame { rx_ns, raw, .. } => {
@@ -359,6 +370,14 @@ impl Session {
         !self.sources.is_empty() && self.sources.iter().all(plain)
     }
 
+    /// The sources on the list with their numbers, in the user's order.
+    pub fn shown(&self) -> impl Iterator<Item = (usize, &Source)> {
+        self.order.iter().map(|&i| (i, &self.sources[i]))
+    }
+    pub fn is_shown(&self, source: usize) -> bool {
+        self.order.contains(&source)
+    }
+
     pub fn stream(&self, p: Place) -> &Stream {
         &self.sources[p.source].streams[p.stream]
     }
@@ -389,7 +408,7 @@ impl Session {
             return None;
         }
         let mut best: Option<(usize, String, Ns)> = None;
-        for other in (0..self.sources.len()).filter(|&i| matches!(self.sources[i].clock.quality(), Quality::Synced { .. })) {
+        for other in self.order.iter().copied().filter(|&i| matches!(self.sources[i].clock.quality(), Quality::Synced { .. })) {
             for mine in nets(source) {
                 for theirs in nets(other) {
                     for (b, name) in mine.names.iter().enumerate() {
@@ -441,14 +460,15 @@ impl Session {
     /// Group findings by root cause, newest incident last.
     pub fn incidents(&self) -> Vec<Incident> {
         let f = &self.analyzer.findings;
+        let shown = |i: &usize| self.is_shown(f[*i].place.source);
         let root = |mut i: usize| {
-            while let Some(c) = f[i].cause {
+            while let Some(c) = f[i].cause.filter(shown) {
                 i = c;
             }
             i
         };
         let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
-        (0..f.len()).for_each(|i| groups.entry(root(i)).or_default().push(i));
+        (0..f.len()).filter(shown).for_each(|i| groups.entry(root(i)).or_default().push(i));
         let start = |i: usize| self.finding_span(&f[i]).0;
         let mut out: Vec<_> = groups
             .into_values()

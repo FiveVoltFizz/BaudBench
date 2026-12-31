@@ -87,6 +87,33 @@ fn unsynced_probe_aligns_on_a_shared_net() {
 }
 
 #[test]
+fn a_removed_probe_leaves_nothing_behind_until_it_returns() {
+    use bbench_ingest::{decode::Decoders, record::Record};
+    let mut s = load("brownout-bootloop.bbench");
+    let arrange = |s: &mut Session, src, at| s.apply(&Record::Arrange { src, at });
+    let everything = s.incidents().len();
+    let from =
+        |s: &Session, i| s.incidents().iter().flat_map(|x| &x.members).filter(|m| s.analyzer.findings[**m].place.source == i).count();
+    let mut d = Decoders::default();
+    while !d.update(&s) {}
+    assert!(d.buses.iter().all(|b| b.source == 0), "the second probe sees the same bus");
+
+    arrange(&mut s, 1, Some(0));
+    assert_eq!((s.order.as_slice(), s.incidents().len()), (&[1, 0][..], everything));
+    arrange(&mut s, 0, None);
+    assert_eq!(s.order, [1]);
+    assert!(from(&s, 0) == 0 && from(&s, 1) > 0);
+    while !d.update(&s) {}
+    assert!(d.buses.iter().any(|b| b.source == 1), "now the second probe has to show the bus");
+    // Data that is still on its way changes nothing, and neither does a place that is not there.
+    s.apply(&Record::Link { src: 0, rx_ns: 0, state: record::LinkState::Closed, detail: String::new() });
+    arrange(&mut s, 9, Some(0));
+    assert_eq!(s.order, [1]);
+    arrange(&mut s, 0, Some(200));
+    assert_eq!((s.order.as_slice(), s.incidents().len()), (&[1, 0][..], everything));
+}
+
+#[test]
 fn stuck_bus_explains_the_timeouts() {
     let s = load("i2c-stuck-bus.bbench");
     let all: Vec<_> = (0..s.incidents().len()).map(|i| titles(&s, i)).collect();
@@ -256,4 +283,30 @@ fn a_hung_transfer_is_the_last_thing_on_the_bus() {
     let b = &d.buses[0];
     let last = b.describe(b.packet(b.len()).expect("still open"), Format::Hex);
     assert!(last.starts_with("read 0x48  19") && last.contains("no stop for"), "{last}");
+}
+
+#[test]
+fn the_list_of_a_live_session_is_saved_with_it() {
+    let mut e = bbench_ingest::Engine::new().unwrap();
+    for uri in ["sim://brownout-bootloop", "sim://brownout-bootloop?probe=logic"] {
+        e.connect(uri).unwrap();
+    }
+    let wait = |what: &dyn Fn(&Session) -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !what(&e.session.read().unwrap()) {
+            assert!(std::time::Instant::now() < end);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    wait(&|s| s.sources.len() == 2 && s.sources.iter().all(|x| x.frames > 0));
+    e.arrange(1, Some(0));
+    e.arrange(0, None);
+    wait(&|s| s.order == [1] && s.sources[0].state == record::LinkState::Closed);
+    assert_eq!(e.session.read().unwrap().sources[1].state, record::LinkState::Up, "the other one goes on");
+    let file = std::env::temp_dir().join(format!("bbench-order-{}.bbench", std::process::id()));
+    e.save(&file).unwrap();
+    let s = Session::from_records(&record::read(&file).unwrap().records);
+    std::fs::remove_file(file).unwrap();
+    assert_eq!((s.order.as_slice(), s.sources.len()), (&[1][..], 2));
+    assert!(s.sources[0].frames > 0, "what it recorded is kept");
 }

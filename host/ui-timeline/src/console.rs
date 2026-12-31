@@ -164,9 +164,9 @@ impl Console {
             );
         };
         if self.show != Show::Serial {
-            d.buses.iter().filter(|b| b.source < s.sources.len()).for_each(|b| packets(b, b.format));
+            d.buses.iter().filter(|b| s.is_shown(b.source)).for_each(|b| packets(b, b.format));
         }
-        let ports = s.sources.iter().enumerate().flat_map(|(i, x)| (0..x.streams.len()).map(move |j| (i, j)));
+        let ports = s.shown().flat_map(|(i, x)| (0..x.streams.len()).map(move |j| (i, j)));
         if self.show != Show::Buses && serial != Format::Ascii {
             ports.filter_map(|(i, j)| d.port(i, j)).for_each(|b| packets(b, serial));
         } else if self.show != Show::Buses {
@@ -191,7 +191,7 @@ impl Console {
                 .findings
                 .iter()
                 .enumerate()
-                .filter(|(_, f)| matches!(f.kind, Kind::Rail | Kind::Logic) && hit(&f.title, f.severity));
+                .filter(|(_, f)| s.is_shown(f.place.source) && matches!(f.kind, Kind::Rail | Kind::Logic) && hit(&f.title, f.severity));
             self.rows.extend(events.map(|(i, f)| (s.finding_span(f).0, Item::Finding(i))));
             self.rows.extend(
                 s.markers.iter().enumerate().filter(|(_, m)| hit(&m.text, Severity::Critical)).map(|(i, m)| (m.t, Item::Marker(i))),
@@ -362,7 +362,7 @@ impl Console {
         let font = mono(13.5);
         let glyph = ui.fonts_mut(|f| f.glyph_width(&font, '0'));
         // With one port on screen, naming it on every line says nothing.
-        let tags = s.sources.iter().flat_map(|x| &x.streams).filter(|x| matches!(x.data, StreamData::Uart(_))).count() > 1;
+        let tags = s.shown().flat_map(|(_, x)| &x.streams).filter(|x| matches!(x.data, StreamData::Uart(_))).count() > 1;
         let gutter = 122.0;
         let text_x = gutter + 16.0 + if tags { 136.0 } else { 0.0 };
         let columns = (((ui.available_width() - text_x - 20.0) / glyph) as usize).max(20);

@@ -654,7 +654,7 @@ pub fn generate(scenario: &str, roles: &[Role], seed: u64, seconds: f64) -> Opti
     }
     // Declarations first, then everything in arrival order.
     out.sort_by_key(|r| match r {
-        Record::Source { src, .. } | Record::Align { src, .. } => (0, *src as Ns),
+        Record::Source { src, .. } | Record::Align { src, .. } | Record::Arrange { src, .. } => (0, *src as Ns),
         Record::Link { rx_ns, .. } | Record::Frame { rx_ns, .. } | Record::BadFrames { rx_ns, .. } => (1, *rx_ns),
         Record::Marker { t_ns, .. } => (1, *t_ns),
     });

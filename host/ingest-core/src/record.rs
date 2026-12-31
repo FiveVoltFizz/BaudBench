@@ -64,6 +64,11 @@ pub enum Record {
         src: u8,
         by_ns: Ns,
     },
+    /// The user moved this source to a place in the list, or took it off the list.
+    Arrange {
+        src: u8,
+        at: Option<u8>,
+    },
 }
 
 mod hex {

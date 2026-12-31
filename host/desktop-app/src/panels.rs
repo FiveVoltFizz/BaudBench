@@ -29,12 +29,25 @@ pub fn quality_text(q: Quality) -> (String, &'static str) {
     }
 }
 
-/// Returns the source whose network settings were asked for.
-pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View, theme: &Theme) -> Option<usize> {
+/// What a panel cannot do by itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Action {
+    /// Open the network settings of this source.
+    Network(usize),
+    /// Move the source to this place in the list, or take it off.
+    Arrange { source: usize, at: Option<usize> },
+}
+
+/// Drag a probe to move it, right-click it for more.
+pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View, theme: &Theme) -> Option<Action> {
     let mut action = None;
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        for (si, src) in s.sources.iter().enumerate() {
-            ui.push_id(si, |ui| {
+        let mut blocks: Vec<(usize, Rect)> = vec![];
+        let mut held = None;
+        for (si, src) in s.shown() {
+            let block = egui::UiBuilder::new().id_salt(("probe", si)).sense(Sense::click_and_drag());
+            let r = ui.scope_builder(block, |ui| {
+                ui.set_width(ui.available_width());
                 let (dot, state) = match src.state {
                     LinkState::Up if engine.is_none() => (theme.muted, "Recorded"),
                     LinkState::Up => (theme.ok, "Connected"),
@@ -52,7 +65,12 @@ pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
                             ui.set_min_width(ui.available_width());
-                            ui.add(egui::Label::new(RichText::new(&src.name).font(bold(13.5)).color(theme.text)).truncate());
+                            ui.add(
+                                egui::Label::new(RichText::new(&src.name).font(bold(13.5)).color(theme.text)).truncate().selectable(false),
+                            );
+                            if s.order.len() > 1 && ui.rect_contains_pointer(ui.max_rect()) {
+                                ui.set_cursor_icon(egui::CursorIcon::Grab);
+                            }
                         },
                     );
                     if let (Some(e), true) = (engine, close > 0.0) {
@@ -90,7 +108,7 @@ pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View
                         let text = src.net.map_or("asking…".into(), wifi::status);
                         let r = row(ui, theme, "Wi-Fi", &text).interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                         if r.on_hover_text("Network settings").clicked() {
-                            action = Some(si);
+                            action = Some(Action::Network(si));
                         }
                     }
                 }
@@ -107,37 +125,120 @@ pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View
                     match &st.data {
                         StreamData::Gpio(g) => {
                             for (line, n) in g.names.iter().enumerate() {
-                                lane_row(ui, theme, view, Place { line, ..place }, n, theme.probe(si), "");
+                                lane_row(ui, theme, view, Place { line, ..place }, n, theme.probe(si), "")
+                                    .context_menu(|ui| menu(ui, s, engine, si, &mut action));
                             }
                         }
                         StreamData::Adc(_) => {
-                            lane_row(ui, theme, view, place, &st.name, lane_color(s, theme, place), "");
+                            lane_row(ui, theme, view, place, &st.name, lane_color(s, theme, place), "")
+                                .context_menu(|ui| menu(ui, s, engine, si, &mut action));
                         }
                         StreamData::Uart(u) => {
                             let r = lane_row(ui, theme, view, place, &st.name, theme.text, &format!("{} baud", u.baud));
-                            if let Some(e) = engine {
-                                baud_menu(&r, e, si, st.id, u.baud);
-                            }
+                            r.context_menu(|ui| {
+                                if let Some(e) = engine {
+                                    baud_menu(ui, e, si, st.id, u.baud);
+                                    ui.separator();
+                                }
+                                menu(ui, s, engine, si, &mut action);
+                            });
                         }
                     }
                 }
             });
+            let r = r.response;
+            r.context_menu(|ui| menu(ui, s, engine, si, &mut action));
+            blocks.push((si, r.rect));
+            if s.order.len() > 1 && (r.dragged_by(egui::PointerButton::Primary) || r.drag_stopped_by(egui::PointerButton::Primary)) {
+                held = Some((si, r.drag_stopped()));
+            }
             ui.add_space(14.0);
+        }
+        if let Some((si, dropped)) = held
+            && let Some(at) = drag(ui, theme, si, &s.sources[si].name, &blocks)
+            && dropped
+        {
+            action = Some(Action::Arrange { source: si, at: Some(at) });
+        }
+        for (si, src) in s.sources.iter().enumerate().filter(|(i, _)| !s.is_shown(*i)) {
+            let text = RichText::new(format!("{}  Bring back {}", icon::ARROW_COUNTER_CLOCKWISE, src.name));
+            let b = egui::Button::new(text.font(sans(12.5)).color(theme.muted)).truncate();
+            if ui.add(b).on_hover_text("Shows what this probe recorded until it was removed").clicked() {
+                action = Some(Action::Arrange { source: si, at: Some(s.order.len()) });
+            }
         }
     });
     action
 }
 
-fn baud_menu(r: &egui::Response, e: &Engine, source: usize, channel: u8, now: u32) {
-    r.context_menu(|ui| {
-        ui.label("Baud rate");
-        for b in [9_600u32, 57_600, 115_200, 460_800, 921_600, 1_500_000, 3_000_000] {
-            if ui.selectable_label(b == now, b.to_string()).clicked() {
-                e.set_baud(source, channel, b);
-                ui.close();
-            }
+/// Shows where the held probe would land. Returns the place, unless it is the one it has.
+fn drag(ui: &mut Ui, theme: &Theme, held: usize, name: &str, blocks: &[(usize, Rect)]) -> Option<usize> {
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        ui.ctx().stop_dragging();
+        return None;
+    }
+    let at = ui.input(|i| i.pointer.latest_pos())?;
+    ui.set_cursor_icon(egui::CursorIcon::Grabbing);
+    let from = blocks.iter().position(|b| b.0 == held)?;
+    ui.painter().rect_filled(blocks[from].1, 6.0, theme.panel.gamma_multiply(0.65));
+
+    // A list taller than the panel moves along.
+    let clip = ui.clip_rect();
+    let speed = if at.y < clip.top() + 28.0 {
+        10.0
+    } else if at.y > clip.bottom() - 28.0 {
+        -10.0
+    } else {
+        0.0
+    };
+    if speed != 0.0 {
+        ui.scroll_with_delta_animation(vec2(0.0, speed), egui::style::ScrollAnimation::none());
+        ui.ctx().request_repaint();
+    }
+
+    let others: Vec<Rect> = blocks.iter().filter(|b| b.0 != held).map(|b| b.1).collect();
+    let to = others.iter().filter(|r| at.y > r.center().y).count();
+    if to != from {
+        let y = others.get(to).map_or_else(|| others[to - 1].bottom() + 7.0, |r| r.top() - 7.0);
+        // Not cut off above the first.
+        ui.painter().hline(clip.x_range(), y.max(clip.top() + 1.0), Stroke::new(2.0, theme.text));
+    }
+    let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("held probe")));
+    let g = p.layout_no_wrap(name.to_owned(), bold(13.5), theme.text);
+    let r = Rect::from_min_size(at + vec2(12.0, 8.0), g.size() + vec2(20.0, 12.0));
+    p.rect(r, 6.0, theme.raised, Stroke::new(1.0, theme.line), egui::StrokeKind::Inside);
+    p.galley(r.min + vec2(10.0, 6.0), g, theme.text);
+    (to != from).then_some(to)
+}
+
+fn menu(ui: &mut Ui, s: &Session, engine: Option<&Engine>, source: usize, action: &mut Option<Action>) {
+    let Some(at) = s.order.iter().position(|i| *i == source) else { return };
+    let mut item = |ui: &mut Ui, enabled: bool, glyph: &str, text: &str, to: Option<usize>| {
+        if ui.add_enabled(enabled, egui::Button::new(format!("{glyph}  {text}"))).clicked() {
+            *action = Some(Action::Arrange { source, at: to });
+            ui.close();
         }
-    });
+    };
+    item(ui, at > 0, icon::ARROW_UP, "Move up", Some(at.saturating_sub(1)));
+    item(ui, at + 1 < s.order.len(), icon::ARROW_DOWN, "Move down", Some(at + 1));
+    ui.separator();
+    if let Some(e) = engine.filter(|_| s.sources[source].state != LinkState::Closed)
+        && ui.button(format!("{}  Disconnect", icon::PLUGS)).clicked()
+    {
+        e.disconnect(source);
+        ui.close();
+    }
+    item(ui, true, icon::TRASH, "Remove", None);
+}
+
+fn baud_menu(ui: &mut Ui, e: &Engine, source: usize, channel: u8, now: u32) {
+    ui.label("Baud rate");
+    for b in [9_600u32, 57_600, 115_200, 460_800, 921_600, 1_500_000, 3_000_000] {
+        if ui.selectable_label(b == now, b.to_string()).clicked() {
+            e.set_baud(source, channel, b);
+            ui.close();
+        }
+    }
 }
 
 fn lane_color(s: &Session, theme: &Theme, place: Place) -> egui::Color32 {
@@ -413,5 +514,115 @@ fn rate(hz: f64) -> String {
         h if h >= 1e3 => format!("{:.1} kHz", h / 1e3),
         h if h >= 1.0 => format!("{h:.1} Hz"),
         h => format!("{:.0} mHz", h * 1e3),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bbench_ingest::record::{self, Record};
+    use eframe::egui::{Event, PointerButton, Pos2, RawInput};
+
+    struct Bench {
+        ctx: egui::Context,
+        s: Session,
+        view: View,
+        time: f64,
+    }
+    impl Bench {
+        fn new() -> Self {
+            let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/brownout-bootloop.bbench");
+            let ctx = egui::Context::default();
+            install_fonts(&ctx);
+            Theme::dark().apply(&ctx);
+            let s = Session::from_records(&record::read(file.as_ref()).unwrap().records);
+            let mut b = Self { ctx, s, view: View::default(), time: 0.0 };
+            (0..3).for_each(|_| drop(b.frame(vec![])));
+            b
+        }
+        /// Draws once, and returns what was asked for and where each text is.
+        fn frame(&mut self, events: Vec<Event>) -> (Option<Action>, Vec<(String, Pos2)>) {
+            self.time += 0.05;
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(260.0, 900.0)));
+            let input = RawInput { screen_rect, time: Some(self.time), events, ..Default::default() };
+            let (mut action, view, s) = (None, &mut self.view, &self.s);
+            let mut out = self.ctx.run_ui(input, |ui| action = action.or(probes(ui, s, None, view, &Theme::dark())));
+            out.textures_delta.clear();
+            let mut texts = vec![];
+            for c in &out.shapes {
+                if let egui::Shape::Text(t) = &c.shape {
+                    texts.push((t.galley.text().to_owned(), t.pos + t.galley.size() / 2.0));
+                }
+            }
+            (action, texts)
+        }
+        fn find(&mut self, text: &str) -> Pos2 {
+            let (_, all) = self.frame(vec![]);
+            all.iter().find(|t| t.0.contains(text)).unwrap_or_else(|| panic!("no {text:?} in {all:?}")).1
+        }
+        fn button(&mut self, pos: Pos2, button: PointerButton, pressed: bool) -> Option<Action> {
+            self.frame(vec![Event::PointerMoved(pos), Event::PointerButton { pos, button, pressed, modifiers: Default::default() }]).0
+        }
+        fn click(&mut self, at: Pos2, b: PointerButton) -> Option<Action> {
+            self.frame(vec![Event::PointerMoved(at)]);
+            self.button(at, b, true).or(self.button(at, b, false))
+        }
+        fn drag(&mut self, from: Pos2, to: Pos2) -> Option<Action> {
+            self.frame(vec![Event::PointerMoved(from)]);
+            self.button(from, PointerButton::Primary, true);
+            for i in 1..=5 {
+                assert_eq!(self.frame(vec![Event::PointerMoved(from + (to - from) * (i as f32 / 5.0))]).0, None);
+            }
+            self.button(to, PointerButton::Primary, false)
+        }
+        fn does(&mut self, a: Option<Action>) {
+            let Some(Action::Arrange { source, at }) = a else { panic!("{a:?}") };
+            self.s.apply(&Record::Arrange { src: source as u8, at: at.map(|x| x as u8) });
+        }
+    }
+
+    #[test]
+    fn a_probe_is_moved_by_dragging_it_past_another() {
+        let mut b = Bench::new();
+        let names = [0, 1].map(|i| b.s.sources[i].name.clone());
+        let [first, second] = names.clone().map(|n| b.find(&n));
+        assert!(first.y < second.y);
+        // Not far enough to pass the middle of the other one.
+        assert_eq!(b.drag(second, second - vec2(0.0, 20.0)), None);
+        let a = b.drag(second, first);
+        assert_eq!(a, Some(Action::Arrange { source: 1, at: Some(0) }));
+        b.does(a);
+        let [first, second] = names.map(|n| b.find(&n));
+        assert!(second.y < first.y);
+    }
+
+    #[test]
+    fn dragging_a_lane_moves_its_probe_and_does_not_hide_the_lane() {
+        let mut b = Bench::new();
+        let lane = b.find("VDD_3V3");
+        let a = b.drag(lane, pos2(lane.x, 890.0));
+        assert_eq!(a, Some(Action::Arrange { source: 0, at: Some(1) }));
+        assert!(b.view.hidden.is_empty());
+        b.click(lane, PointerButton::Primary);
+        assert_eq!(b.view.hidden.len(), 1, "a click still does");
+    }
+
+    #[test]
+    fn right_click_removes_and_a_removed_probe_can_come_back() {
+        for on_lane in [false, true] {
+            let mut b = Bench::new();
+            let name = b.s.sources[0].name.clone();
+            let at = b.find(if on_lane { "VDD_3V3" } else { &name });
+            assert_eq!(b.click(at, PointerButton::Secondary), None);
+            let remove = b.find("Remove");
+            let a = b.click(remove, PointerButton::Primary);
+            assert_eq!(a, Some(Action::Arrange { source: 0, at: None }));
+            b.does(a);
+            assert_eq!(b.s.order, [1]);
+            let back = b.find("Bring back");
+            let a = b.click(back, PointerButton::Primary);
+            b.does(a);
+            assert_eq!(b.s.order, [1, 0]);
+        }
     }
 }

@@ -65,8 +65,10 @@ fn with_buses(s: &Session, d: &Decoders, theme: &Theme) -> Vec<Lane> {
 /// Every lane in display order, hidden ones included.
 pub fn lanes(s: &Session, theme: &Theme) -> Vec<Lane> {
     let mut out = vec![];
-    let mut rail = 0;
-    for (si, src) in s.sources.iter().enumerate() {
+    for (si, src) in s.shown() {
+        // Counted in the order of arrival, so that a rail keeps its color wherever it is moved.
+        let before = s.sources[..si].iter().flat_map(|x| &x.streams);
+        let mut rail = before.filter(|x| matches!(x.data, StreamData::Adc(_))).count();
         for (i, st) in src.streams.iter().enumerate() {
             let place = Place { source: si, stream: i, line: 0 };
             match &st.data {
@@ -342,7 +344,7 @@ pub fn show(ui: &mut Ui, s: &Session, d: &Decoders, incidents: &[Incident], view
     // --- Lane headers, over the traces
     let hp = ui.painter_at(Rect::from_min_max(pos2(full.left(), plot.top()), pos2(plot.left(), full.bottom())));
     hp.rect_filled(hp.clip_rect(), 0.0, theme.panel);
-    let several = s.sources.len() > 1;
+    let several = s.order.len() > 1;
     let probe_time = view.hover.or(view.cursors[0]).unwrap_or((view.t1 as Ns).min(s.end - 60_000_000));
     for (i, ((l, r), range)) in lanes.iter().zip(&rects).zip(&ranges).enumerate() {
         let hp = hp.with_clip_rect(if l.section == 2 { hp.clip_rect() } else { hp.clip_rect().with_max_y(pinned - 1.0) });
@@ -891,7 +893,7 @@ fn overview(ui: &Ui, s: &Session, incidents: &[Incident], view: &mut View, theme
     let end = (s.end as f64).max(1e6);
     let x = |t: f64| track.left() + (t / end).clamp(0.0, 1.0) as f32 * track.width();
     // Console activity as a quiet texture.
-    for src in &s.sources {
+    for (_, src) in s.shown() {
         for st in &src.streams {
             for g in &st.gaps {
                 let (a, b) = (x(src.clock.to_session(g.t0) as f64), x(src.clock.to_session(g.t1) as f64));

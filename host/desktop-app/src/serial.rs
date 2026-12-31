@@ -85,7 +85,7 @@ pub fn show(
     Panel::top("serial-header").frame(bar(7)).show(ui, |ui| header(ui, s, engine, view, console, theme));
 
     let uart = |i: usize| s.sources[i].streams.iter().find(|x| matches!(x.data, StreamData::Uart(_)));
-    let target = engine.and_then(|e| (0..s.sources.len()).filter(|&i| s.sources[i].can_transmit()).find_map(|i| Some((e, i, uart(i)?.id))));
+    let target = engine.and_then(|e| s.shown().filter(|(_, x)| x.can_transmit()).find_map(|(i, _)| Some((e, i, uart(i)?.id))));
     if let Some((e, source, channel)) = target {
         let src = &s.sources[source];
         Panel::bottom("serial-input").frame(bar(9)).show(ui, |ui| {
@@ -129,7 +129,7 @@ fn header(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View, co
         ui.allocate_ui_with_layout(vec2(ports, height), Layout::left_to_right(Align::Center), |ui| {
             ui.set_min_width(ports);
             egui::ScrollArea::horizontal().show(ui, |ui| {
-                for (i, src) in s.sources.iter().enumerate() {
+                for (i, src) in s.shown() {
                     ui.push_id(i, |ui| {
                         let (color, text) = state(theme, src.state, engine.is_some());
                         let (r, dot) = ui.allocate_exact_size(vec2(16.0, height), Sense::hover());
@@ -178,9 +178,9 @@ fn header(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View, co
 /// Says why there is nothing to read, and what to try.
 fn empty(ui: &mut Ui, s: &Session, live: bool, console: &Console, theme: &Theme) {
     let filtered = !console.filter.trim().is_empty() || console.min_severity != Severity::Info;
-    let down = s.sources.iter().find(|x| x.state == LinkState::Down);
-    let up = s.sources.iter().any(|x| x.state == LinkState::Up);
-    let silent = s.sources.iter().flat_map(|x| &x.streams).all(|x| matches!(&x.data, StreamData::Uart(u) if u.data.is_empty()));
+    let down = s.shown().map(|x| x.1).find(|x| x.state == LinkState::Down);
+    let up = s.shown().any(|(_, x)| x.state == LinkState::Up);
+    let silent = s.shown().flat_map(|(_, x)| &x.streams).all(|x| matches!(&x.data, StreamData::Uart(u) if u.data.is_empty()));
     let (glyph, color, title, detail) = if filtered && !silent {
         (icon::FUNNEL, theme.muted, "No line matches this filter".to_owned(), String::new())
     } else if !live {
@@ -197,7 +197,7 @@ fn empty(ui: &mut Ui, s: &Session, live: bool, console: &Console, theme: &Theme)
         (icon::TERMINAL_WINDOW, theme.gold, "Connected, waiting for the first line".into(), tip.into())
     } else if up {
         (icon::TERMINAL_WINDOW, theme.gold, "Receiving, but nothing readable yet".into(), "Check the baud rate above.".into())
-    } else if s.sources.iter().all(|x| x.state == LinkState::Closed) {
+    } else if s.shown().all(|(_, x)| x.state == LinkState::Closed) {
         (icon::PLUGS, theme.muted, "Disconnected".into(), String::new())
     } else {
         (icon::PLUGS_CONNECTED, theme.gold, "Opening the port".into(), String::new())
