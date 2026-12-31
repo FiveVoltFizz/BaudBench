@@ -60,6 +60,12 @@ choose **More info**, then **Run anyway**.
 The "Windows package" workflow on GitHub builds these programs. The firmware folder is
 added from `packaging/firmware.sh`.
 
+`packaging/windows.sh` builds the same zip and an installer from source, in Git Bash. It
+needs [NSIS](https://nsis.sourceforge.io), Python and the
+[firmware images](#build-the-firmware-images). The installer needs no administrator: it
+installs for your account, adds BaudBench to the Start menu and to Windows' list of
+installed apps, and keeps your recordings and plugins when it updates or uninstalls.
+
 Windows 10 and later drive the probes with the built-in `usbser.sys`. Adapters may
 need the CP210x or CH340 driver from their vendor.
 
