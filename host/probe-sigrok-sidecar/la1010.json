@@ -1,0 +1,16 @@
+{
+  "api": 1,
+  "scheme": "la1010",
+  "name": "Kingst LA1010 logic analyzer",
+  "about": "16 channels, or 3 at 100 MHz. Needs a nightly sigrok-cli and Kingst's firmware.",
+  "run": ["bbench-probe-sigrok", "--la1010"],
+  "speaks": "frames",
+  "scan": true,
+  "target": { "label": "USB address (optional)" },
+  "options": [
+    { "key": "channels", "label": "Channels", "default": "CH0,CH1,CH2,CH3,CH4,CH5,CH6,CH7,CH8,CH9,CH10,CH11,CH12,CH13,CH14,CH15", "help": "Channels to record. Name the net each one is on, for example CH0=SCL,CH1=SDA. Fewer channels allow a higher rate" },
+    { "key": "rate", "label": "Sample rate", "default": "10MHz", "choices": ["100MHz", "50MHz", "32MHz", "20MHz", "16MHz", "10MHz", "5MHz", "2MHz", "1MHz", "500kHz", "200kHz", "100kHz", "50kHz", "20kHz"], "help": "Every sample has to fit through USB: up to 3 channels at 100 MHz, 6 at 50 MHz, 9 at 32 MHz, 15 at 20 MHz, all 16 at 16 MHz" },
+    { "key": "threshold", "label": "Threshold", "default": "1.4V", "choices": ["0.4V", "0.6V", "0.9V", "1.2V", "1.4V", "2.0V", "2.5V", "4.0V"], "help": "Voltage above which a line counts as high. About half the supply of the logic: 0.9 V for 1.8 V logic, 1.4 V for 3.3 V, 2.5 V for 5 V CMOS" },
+    { "key": "firmware", "label": "Firmware folder", "help": "Folder with the files extracted from Kingst's software: kingst-la-01a2.fw and kingst-la1010…-fpga.bitstream. Leave it empty if they are where sigrok looks. Find devices looks only there. docs/setup.md explains" }
+  ]
+}
