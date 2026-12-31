@@ -18,6 +18,7 @@ hardware, its recording reproduces it.
 | `ingest-core/pyramid.rs` | Min/max levels that keep any zoom fast |
 | `ingest-core/analyze.rs` | Fault detectors. Session groups their findings into incidents |
 | `ingest-core/sim.rs` | Virtual boards, wired to the real firmware cores |
+| `flasher` | Puts firmware on boards: UF2 drives, and the boot code of the ESP32-S3 |
 | `ui-timeline` | Timeline and console widgets, theme, trace shader. Works in any egui app |
 | `desktop-app/commands.rs` | Every action in one table: button, shortcut, palette |
 

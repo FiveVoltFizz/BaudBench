@@ -2,6 +2,7 @@
 # Build BaudBench.app for Apple silicon and Intel, and put it on a disk image:
 #   rustup target add aarch64-apple-darwin x86_64-apple-darwin
 #   packaging/macos.sh
+# It also builds the probe firmware, see packaging/firmware.sh for what that needs.
 #
 # The app is signed ad hoc unless SIGN_ID names a Developer ID. It is not notarized.
 set -euo pipefail
@@ -12,6 +13,8 @@ targets=(aarch64-apple-darwin x86_64-apple-darwin)
 out=target/macos
 dmg="$out/BaudBench-$version-macos.dmg"
 app="$out/image/BaudBench.app"
+
+packaging/firmware.sh
 
 export MACOSX_DEPLOYMENT_TARGET=11.0
 # Panic messages would otherwise name the folders of whoever built this.
@@ -27,6 +30,7 @@ for f in baudbench bbench bbench-probe-sigrok libbbench_probe_digilent.dylib; do
     strip -x "$app/Contents/MacOS/$f"
 done
 install_name_tool -id @rpath/libbbench_probe_digilent.dylib "$app/Contents/MacOS/libbbench_probe_digilent.dylib" 2>/dev/null
+cp -R target/firmware "$app/Contents/Resources/firmware"
 if grep -raqF "$HOME" "$app"; then
     echo "The app contains the path of your home folder:" >&2
     grep -ralF "$HOME" "$app" >&2
@@ -52,6 +56,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSLocalNetworkUsageDescription</key><string>BaudBench connects to probes on your network.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>BaudBench puts its firmware on boards that show up as a drive.</string>
 </dict>
 </plist>
 PLIST

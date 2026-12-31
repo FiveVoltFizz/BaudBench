@@ -4,7 +4,7 @@ members = [
     "protocol",
     "fw/core-proto", "fw/core-uart", "fw/core-gpio", "fw/core-adc", "fw/net-usb", "fw/net-tcp",
     "host/ingest-core", "host/probe-sigrok-sidecar", "host/probe-digilent-plugin",
-    "host/ui-timeline", "host/desktop-app",
+    "host/flasher", "host/ui-timeline", "host/desktop-app",
 ]
 # Firmware images build for other CPUs and carry their own lockfiles.
 # The icon renderer is run by hand.
@@ -28,6 +28,7 @@ bbench-core-gpio = { path = "fw/core-gpio" }
 bbench-core-adc = { path = "fw/core-adc" }
 bbench-net-tcp = { path = "fw/net-tcp" }
 bbench-ingest = { path = "host/ingest-core" }
+bbench-flash = { path = "host/flasher" }
 bbench-timeline = { path = "host/ui-timeline" }
 heapless = "0.9"
 serde = { version = "1", features = ["derive"] }

@@ -1,6 +1,8 @@
 use crate::{
     commands::{self, Command, Palette},
-    decode, panels, serial, shot,
+    decode,
+    flash::Flasher,
+    panels, serial, shot,
     start::{Choice, Connect, primary},
     titlebar::{self, TitleBar},
     wifi::{self, Wifi},
@@ -45,6 +47,7 @@ enum Overlay {
     Connect,
     Palette(Palette),
     Wifi(Wifi),
+    Flash(Flasher),
 }
 
 struct Loaded {
@@ -122,6 +125,7 @@ impl App {
                 Some(o) if o.split(':').next() == Some("connect") => Overlay::Connect,
                 Some("palette") => Overlay::Palette(Palette::default()),
                 Some("wifi") => Overlay::Wifi(Wifi::new(0)),
+                Some("flash") => Overlay::Flash(Flasher::default()),
                 _ => Overlay::None,
             },
             connect: Connect::default(),
@@ -254,6 +258,7 @@ impl App {
                 self.connect.error = None;
                 self.overlay = Overlay::Connect;
             }
+            Command::Flash => self.overlay = Overlay::Flash(Flasher::default()),
             Command::Palette => self.overlay = Overlay::Palette(Palette::default()),
             Command::Open => {
                 drop(s);
@@ -793,7 +798,11 @@ impl eframe::App for App {
                 if let Some(done) = self.connect.dialog(&ctx, &theme) {
                     self.overlay = Overlay::None;
                     self.connect.plugins.close();
-                    attach = done.or(attach);
+                    match done {
+                        Some(Choice::Connect(u)) => attach = Some(u),
+                        Some(Choice::Run(c)) => run = Some(c),
+                        None => {}
+                    }
                 }
             }
             Overlay::Wifi(w) => {
@@ -806,6 +815,12 @@ impl eframe::App for App {
                         attach = Some(uri);
                     }
                     self.overlay = Overlay::None;
+                }
+            }
+            Overlay::Flash(f) => {
+                if let Some(done) = f.show(&ctx, &theme, &shared.read().unwrap(), self.engine.as_ref()) {
+                    self.overlay = Overlay::None;
+                    attach = done.or(attach);
                 }
             }
             Overlay::Palette(p) => {

@@ -145,20 +145,10 @@ including the ones that say it didn't work.
 
 Read [board safety](docs/board-safety.md) first: probe inputs take 3.3 V at most.
 
-To turn a Raspberry Pi Pico into a probe, install the tools:
-
-```bash
-rustup target add thumbv6m-none-eabi
-cargo install elf2uf2-rs
-```
-
-Then hold BOOTSEL, plug it in, and flash it:
-
-```bash
-cd fw/targets/rp2040
-cargo rp2040
-elf2uf2-rs -d target/thumbv6m-none-eabi/release/bbench-fw-rp2040
-```
+To turn a Raspberry Pi Pico, a Pico 2 or an ESP32-S3 board into a probe, choose **Set up
+a board as a probe** in the app and follow the steps on screen. It replaces the program on
+the board. This needs firmware images, which an app you built yourself lacks until you
+[build them](docs/setup.md#build-the-firmware-images). It has not been tried on a real board yet.
 
 Pins and rail names are in [`board.rs`](fw/targets/rp2040/src/board.rs). They
 travel to the app with the data, so there is nothing to configure on the

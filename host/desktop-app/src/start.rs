@@ -83,7 +83,7 @@ impl Connect {
         out
     }
 
-    pub fn dialog(&mut self, ctx: &egui::Context, theme: &Theme) -> Option<Option<String>> {
+    pub fn dialog(&mut self, ctx: &egui::Context, theme: &Theme) -> Option<Option<Choice>> {
         let mut out = None;
         let modal =
             egui::Modal::new(egui::Id::unique("connect")).frame(egui::Frame::popup(&ctx.global_style()).inner_margin(20)).show(ctx, |ui| {
@@ -95,10 +95,10 @@ impl Connect {
                     }
                     ui.add_space(8.0);
                     if let Some(u) = self.plugins.form(ui, theme) {
-                        out = Some(Some(u));
+                        out = Some(Some(Choice::Connect(u)));
                     }
-                } else if let Some(u) = self.everything(ui, theme) {
-                    out = Some(Some(u));
+                } else if let Some(c) = self.everything(ui, theme) {
+                    out = Some(Some(c));
                 }
                 if let Some(e) = &self.error {
                     ui.add_space(4.0);
@@ -112,7 +112,7 @@ impl Connect {
     }
 
     /// Ports, other hardware, and an address for whatever is left.
-    fn everything(&mut self, ui: &mut Ui, theme: &Theme) -> Option<String> {
+    fn everything(&mut self, ui: &mut Ui, theme: &Theme) -> Option<Choice> {
         let mut out = None;
         ui.horizontal(|ui| {
             ui.heading("Connect");
@@ -132,8 +132,12 @@ impl Connect {
         };
         egui::ScrollArea::vertical().max_height((ui.ctx().content_rect().height() - 330.0).clamp(160.0, 460.0)).show(ui, |ui| {
             heading(ui, "Serial ports");
-            if let Some(Choice::Connect(u)) = self.port_list(ui, theme) {
-                out = Some(u);
+            if let Some(c) = self.port_list(ui, theme) {
+                out = Some(c);
+            }
+            ui.add_space(6.0);
+            if ui.button(format!("{}  Set up a board as a probe", icon::LIGHTNING)).clicked() {
+                out = Some(Choice::Run(Command::Flash));
             }
             ui.add_space(12.0);
             heading(ui, "Instruments and plugins");
@@ -152,7 +156,7 @@ impl Connect {
             let r = ui.add(edit);
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if (primary(ui, theme, "Connect").clicked() || enter) && !self.uri.trim().is_empty() {
-                out = Some(self.uri.trim().to_owned());
+                out = Some(Choice::Connect(self.uri.trim().to_owned()));
             }
         });
         ui.add_space(6.0);
@@ -194,6 +198,9 @@ impl Connect {
                 ui.horizontal(|ui| {
                     if primary(ui, theme, &format!("{}  Connect", icon::PLUGS_CONNECTED)).clicked() {
                         out = Some(Choice::Run(Command::Connect));
+                    }
+                    if ui.button(format!("{}  Set up a board as a probe", icon::LIGHTNING)).clicked() {
+                        out = Some(Choice::Run(Command::Flash));
                     }
                     if ui.button(format!("{}  Open a recording", icon::FOLDER_OPEN)).clicked() {
                         out = Some(Choice::Run(Command::Open));

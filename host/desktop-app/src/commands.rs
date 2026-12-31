@@ -9,6 +9,7 @@ use egui_phosphor::regular as icon;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
     Connect,
+    Flash,
     Open,
     Save,
     Close,
@@ -39,6 +40,7 @@ const CMD: Modifiers = Modifiers::COMMAND;
 /// Command, icon, label, shortcut.
 pub const TABLE: &[(Command, &str, &str, Option<(Modifiers, Key)>)] = &[
     (Command::Connect, icon::PLUGS_CONNECTED, "Connect a serial port or probe", Some((CMD, Key::N))),
+    (Command::Flash, icon::LIGHTNING, "Set up a board as a probe", None),
     (Command::Open, icon::FOLDER_OPEN, "Open a recording", Some((CMD, Key::O))),
     (Command::Save, icon::FLOPPY_DISK, "Save the session", Some((CMD, Key::S))),
     (Command::Close, icon::X, "Close the session", Some((CMD, Key::W))),

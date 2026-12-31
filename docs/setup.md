@@ -42,7 +42,10 @@ no Rust. It is not notarized by Apple, so macOS refuses to open it at first. Try
 it once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
 The command line tool is inside: `/Applications/BaudBench.app/Contents/MacOS/bbench`.
 
-`packaging/macos.sh` builds the same disk image from source.
+`packaging/macos.sh` builds the same disk image from source. It needs the tools to
+[build the firmware images](#build-the-firmware-images) too.
+
+macOS asks once whether BaudBench may use removable drives. A Pico in boot mode is one.
 
 Probes and common USB-UART adapters need no driver. Use the `cu.` port, not `tty.`,
 which waits for a carrier signal; the app lists only the former.
@@ -57,7 +60,41 @@ that ships with sigrok, and replace the driver of the logic analyzer only: Zadig
 lists every USB device, and changing the wrong one disables it. The analyzer
 appears as a second device once its firmware is loaded, so do this twice.
 
+## Set up a board as a probe
+
+In the app, choose **Set up a board as a probe**, on the start screen or under **Connect**.
+
+| Board | How to plug it in |
+|---|---|
+| Raspberry Pi Pico, Pico 2 and other RP2040 or RP2350 | Hold BOOTSEL while plugging it in, then let go |
+| ESP32-S3 | Just plug it in, through the port labelled USB if it has two |
+
+Pick the board, confirm, and connect when it is done. The program that was on the board
+is erased. The same steps update a probe, and an ESP32-S3 keeps its Wi-Fi settings.
+
+- An ESP32-S3 is asked for its chip type first. Any other chip is left as it is. Afterwards
+  the app compares what is on the board with what it sent.
+- If an ESP32-S3 does not answer, hold BOOT, tap RESET, release BOOT and try again.
+- **Use another file** takes firmware you changed: a `.uf2`, or for the ESP32-S3 a `.bin`
+  made with `espflash save-image --chip esp32s3 --merge`.
+
+This is tested against a simulated chip and a stand-in drive, not yet on a real board.
+
+### Build the firmware images
+
+An app built with `cargo build` finds them in `target/firmware`. With the tools from the
+two sections below installed, build them all:
+
+```bash
+packaging/firmware.sh
+```
+
+`BBENCH_FIRMWARE_DIR` points the app at another folder.
+
 ## RP2040 and RP2350
+
+To build and flash by hand instead:
+
 
 ```bash
 rustup target add thumbv6m-none-eabi thumbv8m.main-none-eabihf
@@ -87,7 +124,7 @@ On a Pico W, GP29 is shared with the radio and reads nonsense.
 
 ## ESP32-S3
 
-Its processor needs Espressif's compiler:
+To build and flash by hand instead. Its processor needs Espressif's compiler:
 
 ```bash
 cargo install espup espflash --locked && espup install --targets esp32s3
@@ -131,7 +168,8 @@ the command without a network name to see the address again, or with `--forget`.
 
 ### Boards without a USB port on the chip
 
-If the only connector is a USB-UART adapter on GPIO43 and GPIO44, build with
+The app picks the right firmware for these. By hand, if the only connector is a
+USB-UART adapter on GPIO43 and GPIO44, build with
 `--features uart-link` and connect to `serial:///dev/ttyUSB0?baud=921600`.
 
 | Pin | Signal |

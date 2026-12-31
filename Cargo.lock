@@ -418,6 +418,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 name = "baudbench"
 version = "0.0.3-alpha"
 dependencies = [
+ "bbench-flash",
  "bbench-ingest",
  "bbench-protocol",
  "bbench-timeline",
@@ -460,6 +461,13 @@ version = "0.0.3-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless",
+]
+
+[[package]]
+name = "bbench-flash"
+version = "0.0.3-alpha"
+dependencies = [
+ "serialport",
 ]
 
 [[package]]
