@@ -27,6 +27,7 @@ pub enum Command {
     RailScale,
     Decode,
     Theme,
+    FullScreen,
     Panels,
     ResetLayout,
     Palette,
@@ -35,6 +36,9 @@ pub enum Command {
 
 const NONE: Modifiers = Modifiers::NONE;
 const CMD: Modifiers = Modifiers::COMMAND;
+/// What each system uses. On macOS, F11 shows the desktop.
+const FULL_SCREEN: (Modifiers, Key) =
+    if cfg!(target_os = "macos") { (Modifiers { ctrl: true, ..Modifiers::COMMAND }, Key::F) } else { (NONE, Key::F11) };
 
 /// Command, icon, label, shortcut.
 pub const TABLE: &[(Command, &str, &str, Option<(Modifiers, Key)>)] = &[
@@ -57,6 +61,7 @@ pub const TABLE: &[(Command, &str, &str, Option<(Modifiers, Key)>)] = &[
     (Command::RailScale, icon::ARROWS_VERTICAL, "Rails: from zero or fit to view", Some((NONE, Key::Y))),
     (Command::Decode, icon::BINARY, "Decode SPI, I²C, UART or Ethernet", Some((NONE, Key::D))),
     (Command::Theme, icon::CIRCLE_HALF, "Switch between dark and light", None),
+    (Command::FullScreen, icon::CORNERS_OUT, "Enter or leave full screen", Some(FULL_SCREEN)),
     (Command::Panels, icon::SQUARE_SPLIT_VERTICAL, "Serial console: show or hide the timeline and panels", Some((NONE, Key::T))),
     (Command::ResetLayout, icon::LAYOUT, "Reset the panel layout", None),
     (Command::Palette, icon::COMMAND, "Find a command", Some((CMD, Key::K))),

@@ -321,6 +321,10 @@ impl App {
                 drop(s);
                 self.reveal(Tab::Decode);
             }
+            Command::FullScreen => {
+                let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+            }
             Command::Theme => {
                 self.theme = if self.theme.dark { Theme::light() } else { Theme::dark() };
                 self.theme.apply(ctx);
@@ -706,7 +710,7 @@ impl eframe::App for App {
             }
         }
 
-        let (height, mut left) = self.titlebar.measure(&ctx);
+        let (above, height, mut left) = self.titlebar.measure(&ctx);
         if self.options.shot.is_some() {
             // The picture has no window buttons to make room for.
             left = 0.0;
@@ -717,6 +721,9 @@ impl eframe::App for App {
             right,
             ..Margin::ZERO
         });
+        if above > 0.0 {
+            Panel::top("above").exact_size(above).frame(Frame::new().fill(self.theme.panel)).show_separator_line(false).show(ui, |_| {});
+        }
         Panel::top("toolbar").exact_size(height).frame(bar).show(ui, |ui| run = run.or(self.toolbar(ui)));
 
         let theme = self.theme.clone();

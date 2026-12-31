@@ -18,10 +18,10 @@ egui-phosphor = "0.15"
 rfd = "0.18"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
-# Only to center the window buttons in the toolbar.
+# Only to fit the toolbar to the window buttons, and to the bars macOS shows in full screen.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSButton", "NSControl", "NSResponder", "NSToolbar", "NSView", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSButton", "NSControl", "NSEvent", "NSResponder", "NSToolbar", "NSView", "NSWindow"] }
 raw-window-handle = "0.6"
 
 [build-dependencies]

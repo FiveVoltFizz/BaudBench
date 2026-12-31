@@ -120,9 +120,10 @@ BB_LOG("motor on");
 | `[` / `]` | Jump to the previous or next edge |
 | `Y` | Fit each rail to its lane |
 | `D` | Decode SPI, I²C, UART or Ethernet |
+| `F11` | Enter or leave full screen |
 | `Ctrl+K` | Find any command |
 
-On macOS, use `Cmd` instead of `Ctrl`.
+On macOS, use `Cmd` instead of `Ctrl`, and `Ctrl+Cmd+F` for full screen.
 
 In the Probes panel, drag a probe to move it: its lanes on the timeline follow. Right-click
 it to remove it. That disconnects it and hides what it recorded, until you bring it back at
