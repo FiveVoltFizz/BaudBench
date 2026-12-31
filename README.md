@@ -14,7 +14,7 @@ A log tells you the board rebooted. It can't tell you that the 3.3 V rail dipped
 and draws it, so you know whether to look at a rail, a net or a line of firmware.
 
 > [!NOTE]
-> **Version 0.0.3-alpha.** The app runs on macOS, with simulated boards and
+> **Version 0.0.4-alpha.** The app runs on macOS, with simulated boards and
 > recordings. Nothing has been verified on real hardware yet, and Windows and Linux
 > are untested. Addresses, file formats and the plugin interface may still change.
 > See [what works today](#what-works-today).

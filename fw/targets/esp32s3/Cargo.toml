@@ -1,7 +1,7 @@
 [package]
 name = "bbench-fw-esp32s3"
 description = "BaudBench probe firmware for ESP32-S3 boards"
-version = "0.0.3-alpha"
+version = "0.0.4-alpha"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
