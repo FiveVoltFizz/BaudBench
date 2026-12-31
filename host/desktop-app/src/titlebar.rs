@@ -31,17 +31,22 @@ impl TitleBar {
         }
     }
 
-    /// Height of the bar, and the room macOS needs for its buttons at the left.
-    pub fn measure(&mut self, ctx: &egui::Context) -> (f32, f32) {
+    /// What the menu bar of macOS covers above the bar, the height of the bar, and the room for the window buttons at its left.
+    pub fn measure(&mut self, ctx: &egui::Context) -> (f32, f32, f32) {
         #[cfg(target_os = "macos")]
         if let Some(w) = &mut self.mac {
             let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-            let (height, left) = w.measure(full);
+            let (above, height, left) = w.measure(full);
+            if full && (above > 0.0 || w.pointer_at_top()) {
+                // The pointer is on the menu bar then, so no events come that would move ours along.
+                ctx.request_repaint();
+            }
             // AppKit does not know about the zoom of the interface.
-            return ((height / ctx.zoom_factor()).max(HEIGHT), left / ctx.zoom_factor());
+            let z = ctx.zoom_factor();
+            return (above / z, (height / z).max(HEIGHT), left / z);
         }
         let _ = ctx;
-        (HEIGHT, 0.0)
+        (0.0, HEIGHT, 0.0)
     }
 }
 
@@ -170,7 +175,7 @@ pub fn edges(ctx: &egui::Context) {
 #[cfg(target_os = "macos")]
 mod mac {
     use objc2::{MainThreadMarker, rc::Retained};
-    use objc2_app_kit::{NSToolbar, NSView, NSWindow, NSWindowButton, NSWindowToolbarStyle};
+    use objc2_app_kit::{NSEvent, NSToolbar, NSView, NSWindow, NSWindowButton, NSWindowToolbarStyle};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     pub struct Window {
@@ -192,22 +197,58 @@ mod mac {
             Some(Self { window, toolbar, full: false })
         }
 
+        /// Hide the title bar in full screen, and tell how much of the top of the window the menu bar covers.
+        /// macOS moves the title bar to a window of its own there, which slides in below the menu bar.
+        fn covered(&self, full: bool) -> f64 {
+            let bar = self.window.standardWindowButton(NSWindowButton::ZoomButton).and_then(|b| unsafe { b.superview() });
+            let Some((bar, over)) = bar.and_then(|b| b.window().map(|w| (b, w))) else { return 0.0 };
+            let apart = over.windowNumber() != self.window.windowNumber();
+            let hide = full && apart;
+            if bar.isHidden() != hide {
+                bar.setHidden(hide);
+            }
+            // The container paints the strip behind the buttons.
+            if let Some(strip) = unsafe { bar.superview() }
+                && strip.isHidden() != hide
+            {
+                strip.setHidden(hide);
+            }
+            if !hide {
+                return 0.0;
+            }
+            // Clicks belong to the toolbar of the app.
+            over.setIgnoresMouseEvents(true);
+            if !over.isVisible() || over.alphaValue() == 0.0 {
+                return 0.0;
+            }
+            let title = over.convertRectToScreen(bar.convertRect_toView(bar.bounds(), None));
+            let frame = self.window.frame();
+            (frame.origin.y + frame.size.height - title.origin.y - title.size.height).clamp(0.0, 80.0)
+        }
+
+        /// Whether the pointer is where macOS shows the menu bar.
+        pub fn pointer_at_top(&self) -> bool {
+            let (p, f) = (NSEvent::mouseLocation(), self.window.frame());
+            (f.origin.x..f.origin.x + f.size.width).contains(&p.x) && p.y > f.origin.y + f.size.height - 8.0
+        }
+
         /// Height of the title bar and where its buttons end, in AppKit's points.
-        pub fn measure(&mut self, full: bool) -> (f32, f32) {
+        pub fn measure(&mut self, full: bool) -> (f32, f32, f32) {
             if self.full != full {
                 self.full = full;
                 // In full screen the toolbar would lie across the top of the app.
                 self.toolbar.setVisible(!full);
             }
+            let covered = self.covered(full);
             if full {
-                return (0.0, 0.0);
+                return (covered as f32, 0.0, 0.0);
             }
             let height = self.window.frame().size.height - self.window.contentLayoutRect().size.height;
             let right = self.window.standardWindowButton(NSWindowButton::ZoomButton).map_or(68.0, |b| {
                 let f = b.convertRect_toView(b.bounds(), None);
                 f.origin.x + f.size.width
             });
-            (height as f32, right as f32)
+            (0.0, height as f32, right as f32)
         }
     }
 }
