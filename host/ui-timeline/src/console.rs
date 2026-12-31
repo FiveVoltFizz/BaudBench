@@ -81,6 +81,8 @@ pub struct Console {
     /// Full view: text columns that fit, and the first visual row of each item.
     wrap: (usize, Vec<usize>),
     at_bottom: bool,
+    /// Whether the view was moving along with new data in the last frame.
+    playing: bool,
     /// Scroll position and its maximum, as of the last frame.
     scrolled: (f32, f32),
 }
@@ -100,6 +102,7 @@ impl Default for Console {
             built_at: 0.0,
             wrap: (0, vec![]),
             at_bottom: false,
+            playing: false,
             scrolled: (0.0, 0.0),
         }
     }
@@ -238,7 +241,11 @@ impl Console {
         if let Some(t) = view.reveal.take() {
             let i = self.rows.partition_point(|r| r.0 <= t).saturating_sub(1);
             area = area.vertical_scroll_offset((i as f32 * ROW - ui.available_height() * 0.4).max(0.0));
+        } else if self.tail && view.follow && !self.playing {
+            // Playing again catches up, wherever the list was left.
+            area = area.vertical_scroll_offset((self.rows.len() as f32 * ROW - ui.available_height()).max(0.0));
         }
+        self.playing = view.follow;
         area.show_rows(ui, ROW, self.rows.len(), |ui, range| {
             for i in range {
                 let (t, item) = self.rows[i];

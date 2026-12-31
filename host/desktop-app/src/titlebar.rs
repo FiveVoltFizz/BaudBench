@@ -8,7 +8,7 @@ use egui::viewport::ResizeDirection;
 /// Tall enough for the toolbar's buttons, and what macOS uses for a compact toolbar.
 const HEIGHT: f32 = 40.0;
 const MAC: bool = cfg!(target_os = "macos");
-/// The red of the logo, also on the main button of each screen.
+/// The red of the logo, also around the stop button.
 pub const RED: Color32 = Color32::from_rgb(0xFF, 0x23, 0x38);
 const BUTTON: f32 = 44.0;
 /// Width of our own window buttons.

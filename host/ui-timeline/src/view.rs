@@ -86,13 +86,16 @@ impl View {
     fn whole_range(end: Ns) -> (f64, f64) {
         (-0.01 * end as f64, (end as f64 * 1.01).max(1e6))
     }
-    /// Scroll along with the newest data, showing only recent time. Pauses if already doing so.
-    pub fn toggle_live(&mut self) {
-        self.follow = !self.scrolls_live();
-        (self.whole, self.target) = (false, None);
+    /// Hold the view still, or move along with the newest data again, the way it did before.
+    pub fn play_pause(&mut self) {
+        self.follow = !self.follow;
+        if self.follow && !self.whole {
+            self.target = None;
+        }
     }
-    pub fn scrolls_live(&self) -> bool {
-        self.follow && !self.whole
+    /// Scroll along with the newest data, showing only recent time.
+    pub fn scroll_live(&mut self) {
+        (self.follow, self.whole, self.target) = (true, false, None);
     }
     /// The whole session is on screen and stays there while it grows.
     pub fn follows_whole(&self) -> bool {
@@ -231,11 +234,12 @@ mod tests {
         assert!(shows_all(&v, &s));
 
         // Pausing and resuming keeps the mode.
-        v.follow = false;
+        v.play_pause();
+        let at = (v.t0, v.t1);
         s.end *= 2;
         v.tick(0.016, s.end);
-        assert!(!shows_all(&v, &s));
-        v.follow = true;
+        assert!(!shows_all(&v, &s) && at == (v.t0, v.t1));
+        v.play_pause();
         v.tick(0.016, s.end);
         assert!(shows_all(&v, &s));
 
@@ -248,8 +252,8 @@ mod tests {
         // Live is a view of its own: only recent data, scrolling.
         v.fit(&s, true);
         grow(&mut v, &mut s, 60);
-        v.toggle_live();
-        assert!(v.scrolls_live() && !v.follows_whole());
+        v.scroll_live();
+        assert!(v.follow && !v.follows_whole());
         grow(&mut v, &mut s, 60);
         let before = v.t0;
         grow(&mut v, &mut s, 60);
@@ -259,11 +263,19 @@ mod tests {
         v.zoom(5.0, 0.0);
         v.fit(&s, true);
         grow(&mut v, &mut s, 60);
-        v.toggle_live();
+        v.scroll_live();
         grow(&mut v, &mut s, 60);
         assert!((v.span() - 1e9).abs() < 1.0);
-        v.toggle_live();
-        assert!(!v.follow && !v.tick(0.016, s.end), "a second press pauses");
+
+        // Pausing holds it still, and playing catches up, also after looking around.
+        v.play_pause();
+        let at = (v.t0, v.t1);
+        s.end += 3_000_000_000;
+        assert!(!v.follow && !v.tick(0.016, s.end) && at == (v.t0, v.t1));
+        v.go(0.0, 1e8);
+        v.play_pause();
+        grow(&mut v, &mut s, 60);
+        assert!(v.follow && (v.span() - 1e9).abs() < 1.0 && v.t1 > s.end as f64);
 
         // A recording does not grow.
         v.fit(&s, false);

@@ -85,6 +85,10 @@ impl Theme {
     pub fn probe(&self, source: usize) -> Color32 {
         self.logic[source % self.logic.len()]
     }
+    /// Around the pause button. Brighter than `warning`, which has to be readable as text.
+    pub fn pause(&self) -> Color32 {
+        if self.dark { rgb(0xFF9A2E) } else { rgb(0xE06C00) }
+    }
     pub fn severity(&self, s: Severity) -> Color32 {
         match s {
             Severity::Info => self.muted,

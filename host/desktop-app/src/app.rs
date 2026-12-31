@@ -9,7 +9,7 @@ use bbench_ingest::{
     Engine, Session,
     decode::{Decoders, Format},
     link::Uri,
-    record,
+    record::{self, LinkState},
     session::{Incident, StreamData},
     sim::{self, Role, SCENARIOS},
 };
@@ -169,6 +169,10 @@ impl App {
             self.overlay = Overlay::Connect;
             return;
         }
+        // Connecting again after a stop shows the new data.
+        if self.engine.is_some() && !is_capturing(&self.session.read().unwrap()) {
+            self.view.scroll_live();
+        }
         if self.engine.is_none() {
             self.reset();
             match Engine::new() {
@@ -265,8 +269,18 @@ impl App {
                 drop(s);
                 self.reset();
             }
-            Command::Follow if self.engine.is_some() => self.view.toggle_live(),
-            Command::Follow => {}
+            Command::PlayPause if self.engine.is_some() && is_capturing(&s) => self.view.play_pause(),
+            Command::PlayPause => {}
+            Command::Stop => {
+                if let Some(e) = self.engine.as_ref().filter(|_| is_capturing(&s)) {
+                    (0..s.sources.len()).for_each(|i| e.disconnect(i));
+                    self.view.follow = false;
+                    drop(s);
+                    self.say(Some(ctx), "Stopped. Save the session to keep it.", false);
+                }
+            }
+            // A second press goes back to scrolling through recent data.
+            Command::Fit if self.view.follows_whole() => self.view.scroll_live(),
             Command::Fit => self.view.fit(&s, self.engine.is_some()),
             Command::ZoomIn => self.view.zoom(2.0, mid),
             Command::ZoomOut => self.view.zoom(0.5, mid),
@@ -340,9 +354,9 @@ impl App {
         let mut run = None;
         let theme = self.theme.clone();
         let live = self.engine.is_some();
-        let (empty, serial) = {
+        let (empty, serial, capturing) = {
             let s = self.session.read().unwrap();
-            (s.sources.is_empty(), s.is_console_only())
+            (s.sources.is_empty(), s.is_console_only(), live && is_capturing(&s))
         };
         let full = serial && !self.panels;
         titlebar::drag(ui, ui.clip_rect());
@@ -359,7 +373,7 @@ impl App {
             };
             // In a narrow window the words give way, so that every button stays in reach.
             let room = ui.available_width() - titlebar::BUTTONS;
-            let tight = room < if live { 860.0 } else { 765.0 };
+            let tight = room < if live { 950.0 } else { 765.0 };
             titlebar::wordmark(ui, &theme, !tight);
             ui.add_space(10.0);
             let connect = if tight { icon::PLUGS_CONNECTED.to_owned() } else { format!("{}  Connect", icon::PLUGS_CONNECTED) };
@@ -373,14 +387,24 @@ impl App {
             }
             ui.add_space(8.0);
             if live {
-                let on = self.view.scrolls_live();
-                let text = RichText::new(format!("{}  {}", icon::BROADCAST, if on { "Live" } else { "Go live" })).color(if on {
-                    theme.ok
+                // The border has the color of what a click does. One width for all, so that nothing moves.
+                let action = |ui: &mut Ui, c: Command, glyph: &str, word: &str, border: egui::Color32, hint: &str| {
+                    let text = if tight { glyph.to_owned() } else { format!("{glyph}  {word}") };
+                    let size = vec2(if tight { 32.0 } else { 82.0 }, 28.0);
+                    let button = egui::Button::new(text).min_size(size).stroke(Stroke::new(2.0, border));
+                    let key = commands::shortcut(ui.ctx(), c).unwrap_or_default();
+                    ui.add_enabled(capturing, button).on_hover_text(format!("{hint}  {key}")).clicked()
+                };
+                let (glyph, word, border, hint) = if self.view.follow && capturing {
+                    (icon::PAUSE, "Pause", theme.pause(), "Hold the view still while capturing continues")
                 } else {
-                    theme.text
-                });
-                if ui.button(text).on_hover_text("Scroll with the newest data  Space").clicked() {
-                    run = Some(Command::Follow);
+                    (icon::PLAY, "Play", theme.ok, "Move along with the newest data")
+                };
+                if action(ui, Command::PlayPause, glyph, word, border, hint) {
+                    run = Some(Command::PlayPause);
+                }
+                if action(ui, Command::Stop, icon::STOP, "Stop", titlebar::RED, "Stop capturing and keep what was recorded") {
+                    run = Some(Command::Stop);
                 }
             }
             for (c, on) in [
@@ -493,6 +517,11 @@ impl App {
             shot::capture(ctx, path);
         }
     }
+}
+
+/// Whether any source of a live session is still connected, or trying to be.
+fn is_capturing(s: &Session) -> bool {
+    s.sources.is_empty() || s.sources.iter().any(|x| x.state != LinkState::Closed)
 }
 
 struct Tabs<'a> {
