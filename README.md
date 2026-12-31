@@ -113,7 +113,6 @@ BB_LOG("motor on");
 | `N` / `P` | Next or previous incident |
 | `F` | Show the whole session, and keep it in view while it grows. Again: back to recent data |
 | `Space` | Live: play or pause the view. Capturing continues while it is paused |
-| `Ctrl+.` | Live: stop capturing and keep what was recorded |
 | `[` / `]` | Jump to the previous or next edge |
 | `Y` | Fit each rail to its lane |
 | `D` | Decode SPI, I²C, UART or Ethernet |
