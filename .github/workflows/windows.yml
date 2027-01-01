@@ -1,5 +1,4 @@
-# The Windows programs for a release, started by hand. The probe firmware is not in
-# here: add target/firmware from packaging/firmware.sh, so that every release has the same.
+# The Windows installer and zip for a release, started by hand.
 name: Windows package
 on:
   workflow_dispatch:
@@ -7,40 +6,74 @@ permissions:
   contents: read
 
 jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ESPFLASH: https://github.com/esp-rs/espflash/releases/download/v4.7.0/espflash-x86_64-unknown-linux-gnu.zip
+      # The next step but one puts the compiler on the PATH already.
+      ESP_ENV: /dev/null
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev
+      - run: rustup toolchain install stable --profile minimal --target thumbv6m-none-eabi,thumbv8m.main-none-eabihf && rustup default stable
+      - uses: esp-rs/xtensa-toolchain@v1.6
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          default: false
+          buildtargets: esp32s3
+          ldproxy: false
+      - run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/espflash.zip" "$ESPFLASH"
+          unzip -q "$RUNNER_TEMP/espflash.zip" -d "$RUNNER_TEMP/espflash"
+          chmod +x "$RUNNER_TEMP/espflash/espflash"
+          echo "$RUNNER_TEMP/espflash" >> "$GITHUB_PATH"
+      - run: packaging/firmware.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: target/firmware
+          if-no-files-found: error
+
   package:
+    needs: firmware
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
       run:
         shell: bash
     steps:
+      # Bash cannot run scripts with Windows line endings.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: target/firmware
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Build
-        run: |
-          # No separate Visual C++ runtime, and no folder names of this machine in panic messages.
-          export RUSTFLAGS="-C target-feature=+crt-static --remap-path-prefix=$(cygpath -w "$PWD")=baudbench --remap-path-prefix=$(cygpath -w ~/.cargo)=cargo"
-          cargo build --release --locked --target x86_64-pc-windows-msvc \
-              -p baudbench -p bbench-ingest -p bbench-probe-sigrok -p bbench-probe-digilent
-      - name: Put it together
+      - run: test -x "/c/Program Files (x86)/NSIS/makensis.exe" || choco install nsis -y --no-progress
+      - run: bash packaging/windows.sh
+      - name: Install it, try it and uninstall it
         env:
-          PYTHONUTF8: 1
-          # The firmware folders ask for other toolchains, which reading their licenses does not need.
-          RUSTUP_TOOLCHAIN: stable
+          MSYS2_ARG_CONV_EXCL: "*"
         run: |
-          mkdir package
-          cp target/x86_64-pc-windows-msvc/release/{baudbench.exe,bbench.exe,bbench-probe-sigrok.exe,bbench_probe_digilent.dll} package/
-          cp LICENSE-MIT LICENSE-APACHE package/
-          python packaging/licenses.py x86_64-pc-windows-msvc > package/THIRD-PARTY-LICENSES.txt
-      - name: Try it
-        run: |
-          package/bbench.exe report fixtures/brownout-bootloop.bbench | tee report.txt
+          app="$(cygpath "$LOCALAPPDATA")/Programs/BaudBench"
+          target/windows/BaudBench-*-setup.exe /S
+          diff -r -x uninstall.exe target/windows/BaudBench-*-windows-x64 "$app"
+          "$app/bbench.exe" report fixtures/brownout-bootloop.bbench | tee report.txt
           grep -q "VDD_3V3" report.txt
-          timeout 60 package/baudbench.exe fixtures/brownout-bootloop.bbench --incident 2 --shot shot.png || echo "::warning::No picture of the app on this machine"
+          timeout 60 "$app/baudbench.exe" fixtures/brownout-bootloop.bbench --incident 2 --shot shot.png || echo "::warning::No picture of the app on this machine"
+          "$app/uninstall.exe" /S
+          # It goes on in the background, from a copy of itself.
+          for i in $(seq 30); do [ -e "$app" ] || break; sleep 1; done
+          [ ! -e "$app" ]
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
-          path: package
+          path: |
+            target/windows/BaudBench-*.zip*
+            target/windows/BaudBench-*-setup.exe*
           if-no-files-found: error
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

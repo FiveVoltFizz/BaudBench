@@ -52,19 +52,20 @@ which waits for a carrier signal; the app lists only the former.
 
 ### Windows
 
-The zip in [Releases](https://github.com/FiveVoltFizz/BaudBench/releases) needs no Rust.
-Extract all of it and keep the files together, because the app looks for its firmware and
-helpers next to itself. It is not code signed, so SmartScreen may warn at the first start:
+[Releases](https://github.com/FiveVoltFizz/BaudBench/releases) has an installer and a zip.
+Neither needs Rust, and neither is code signed, so SmartScreen may warn at the first start:
 choose **More info**, then **Run anyway**.
 
-The "Windows package" workflow on GitHub builds these programs. The firmware folder is
-added from `packaging/firmware.sh`.
+- **The installer** (`setup.exe`) needs no administrator. It installs for your account, adds
+  BaudBench to the Start menu and to Windows' list of installed apps, and keeps your
+  recordings and plugins when it updates or uninstalls.
+- **The zip:** extract all of it and keep the files together, because the app looks for its
+  firmware and helpers next to itself.
 
-`packaging/windows.sh` builds the same zip and an installer from source, in Git Bash. It
-needs [NSIS](https://nsis.sourceforge.io), Python and the
-[firmware images](#build-the-firmware-images). The installer needs no administrator: it
-installs for your account, adds BaudBench to the Start menu and to Windows' list of
-installed apps, and keeps your recordings and plugins when it updates or uninstalls.
+`packaging/windows.sh` builds both from source, in Git Bash. It needs
+[NSIS](https://nsis.sourceforge.io), Python and the
+[firmware images](#build-the-firmware-images). The "Windows package" workflow on GitHub
+does all of it.
 
 Windows 10 and later drive the probes with the built-in `usbser.sys`. Adapters may
 need the CP210x or CH340 driver from their vendor.

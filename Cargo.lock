@@ -416,7 +416,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "baudbench"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-flash",
  "bbench-ingest",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-adc"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless",
@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-can"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless",
@@ -451,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-gpio"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless",
@@ -459,14 +459,14 @@ dependencies = [
 
 [[package]]
 name = "bbench-core-proto"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-protocol",
 ]
 
 [[package]]
 name = "bbench-core-uart"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-core-proto",
  "heapless",
@@ -474,14 +474,14 @@ dependencies = [
 
 [[package]]
 name = "bbench-flash"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "serialport",
 ]
 
 [[package]]
 name = "bbench-ingest"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-core-adc",
  "bbench-core-can",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-net-tcp"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-core-proto",
  "embassy-futures",
@@ -515,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-net-usb"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-core-proto",
  "embassy-futures",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-probe-digilent"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-protocol",
  "libloading 0.9.1",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "bbench-probe-sigrok"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-core-gpio",
  "bbench-core-proto",
@@ -543,14 +543,14 @@ dependencies = [
 
 [[package]]
 name = "bbench-protocol"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "bbench-timeline"
-version = "0.0.5-alpha"
+version = "0.0.6-alpha"
 dependencies = [
  "bbench-ingest",
  "bbench-protocol",

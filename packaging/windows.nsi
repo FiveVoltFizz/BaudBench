@@ -1,5 +1,5 @@
 ; The Windows installer. packaging/windows.sh runs this and passes:
-;   VERSION  0.0.5-alpha        NUMBERS  0.0.5.0
+;   VERSION  0.0.6-alpha        NUMBERS  0.0.6.0
 ;   SOURCE   folder with the files to install
 ;   ART      folder with side.bmp
 ;   ICON     BaudBench.ico      OUTPUT   the installer to write
