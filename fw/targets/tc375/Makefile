@@ -32,6 +32,9 @@ OBJECTS := $(OWN:%.cpp=$(OUT)/%.o) $(patsubst $(ILLD)/%.c,$(OUT)/illd/%.o,$(DRIV
 all: $(OUT)/tc375.hex
 $(OUT)/tc375.hex: $(OUT)/tc375.elf
 	$(CROSS)objcopy -O ihex $< $@
+	@# Program flash is at 8... and A..., the boot settings at AF. Nothing else belongs in here.
+	@if grep -i '^:02000004' $@ | grep -qivE '^:02000004(80|A0)'; then \
+		echo "$@ holds more than program flash:"; $(CROSS)objdump -h $<; rm $@; exit 1; fi
 	$(CROSS)size $<
 $(OUT)/tc375.elf: $(OBJECTS) | driver-check
 	$(CROSS)g++ -mtc162 -nocrt0 -T $(LINK) -Wl,--gc-sections -Wl,-n -Wl,-Map=$(OUT)/tc375.map $(OBJECTS) -o $@

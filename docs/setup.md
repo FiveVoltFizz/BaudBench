@@ -248,7 +248,7 @@ A probe for CAN and CAN FD, on Hitex's board with an Infineon AURIX TC375 (KIT_A
 has three serial receivers, logic lines and up to sixteen analog inputs, all for 5 V signals.
 
 **This firmware has never run on a real board.** Its messages and timing are tested on a computer. The part
-that drives the chip has not been compiled yet: the CI job `tc375` is set up to do that.
+that drives the chip is only known to build.
 
 **1. Get the firmware.** Names, pins, dividers and bit rates are in
 [`board.h`](../fw/targets/tc375/board.h). Building needs two free downloads, on Linux or Windows:

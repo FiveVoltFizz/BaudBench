@@ -143,7 +143,7 @@ the bottom of the panel. The recording you save still contains the hidden data.
 | Other sigrok logic analyzers | Up to 16 lines | Tested against a stand-in for `sigrok-cli` |
 | Rigol oscilloscope over the network, via a [plugin](plugins/scpi-scope) | What is on its screen, up to 4 channels | Tested against a stand-in for the scope |
 | Arduino Mega 2560 over USB, or Ethernet with a shield | For 5 V boards: 3 UARTs, 8 lines at 20 kS/s, 16 analog inputs at 500 S/s | Tested on a simulated chip, not yet run on hardware |
-| [ShieldBuddy TC375](docs/setup.md#shieldbuddy-tc375) over USB | CAN and CAN FD. For 5 V boards: 3 UARTs, up to 13 lines, up to 16 analog inputs at 2 kS/s | Partly tested on a computer. The code for the chip itself has not been compiled or run yet |
+| [ShieldBuddy TC375](docs/setup.md#shieldbuddy-tc375) over USB | CAN and CAN FD. For 5 V boards: 3 UARTs, up to 13 lines, up to 16 analog inputs at 2 kS/s | Builds and is partly tested on a computer, not yet run on hardware |
 | Your own ESP32 or ESP8266 sketch, with the [library](docs/arduino.md) | Variables, states, timings and logs | Tested on a computer, not yet run on hardware |
 | Your own hardware | Anything a script can read or a board can print | [How to add it](docs/plugins.md) |
 | [Digilent Digital Discovery](docs/setup.md#digilent-digital-discovery) | Up to 32 lines, 8 of them at 20 MS/s | Tested against a stand-in for the SDK |
