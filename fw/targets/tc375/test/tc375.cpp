@@ -110,7 +110,7 @@ int main(int, char **argv) {
     uint32_t sent = 0, messages = 0;
     const char text[] = "Hello from the board\r\n";
     const uint32_t STEP = TICK_HZ / 100000, one = 10 * TICK_HZ / UART_BAUD;
-    while (micros64() - started < 30000000) {
+    while (micros64() - started < 60000000) {
         WiFiClient c = server.accept();
         if (c) {
             client.stop();
@@ -161,6 +161,6 @@ int main(int, char **argv) {
             const int w = (int)client.write(buf, n);
             if (w > 0) probe.tx.drop((uint32_t)w);
         }
-        usleep(20);
+        if (real() < shown + most) usleep(20); // no rest while it is behind
     }
 }

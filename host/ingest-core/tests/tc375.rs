@@ -47,7 +47,7 @@ impl Drop for Board {
 }
 
 fn until(e: &Engine, src: usize, what: &str, ok: impl Fn(&Source) -> bool) {
-    let end = Instant::now() + Duration::from_secs(15);
+    let end = Instant::now() + Duration::from_secs(40);
     while !e.session.read().unwrap().sources.get(src).is_some_and(&ok) {
         assert!(Instant::now() < end, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(10));

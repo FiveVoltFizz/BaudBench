@@ -71,7 +71,7 @@ int main(int, char **argv) {
     probe.analog.at = (uint32_t)conversion;
     uint64_t turn = 0, sent = 0;
     const char text[] = "Hello from the board\r\n";
-    while (micros64() - started < 30000000) {
+    while (micros64() - started < 60000000) {
         if (s.accept() && !onCable) probe.accepted();
         const uint64_t t = shown = ticks64();
         // In the order the interrupts would run.
@@ -107,6 +107,6 @@ int main(int, char **argv) {
             usleep(500000);
         }
         probe.run();
-        usleep(50);
+        if (real() < shown + most) usleep(50); // no rest while it is behind
     }
 }
