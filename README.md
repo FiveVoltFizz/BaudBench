@@ -54,6 +54,8 @@ capture code as the firmware.
 - **Reads the buses.** I²C, SPI, UART and Ethernet PHY traffic is decoded live into
   hex, decimal, binary or ASCII, with the settings found from the signals. See
   [decoding](docs/decoding.md).
+- **Listens to CAN.** CAN and CAN FD messages get a lane on the timeline and a table with
+  filters. Errors on the bus and messages that stop coming are reported. See [CAN](docs/setup.md#can).
 - **Measures.** Cursors snap to edges. Double-click a pulse to get its width.
 - **Never hides a loss.** If a buffer overflows, the hole is hatched on every
   lane it touched, with its length and reason.
@@ -62,7 +64,7 @@ capture code as the firmware.
 - **Takes any hardware.** Add an instrument or a board of your own with a short
   script, without rebuilding the app. See [below](#add-your-own-hardware).
 - **Stays off your board.** Probe firmware only listens: capture pins are inputs with
-  at most a weak pull-down, and never drive a line.
+  at most a weak pull resistor, and never drive a line.
 
 ![Hatched areas where the probe's buffer overflowed](docs/images/gaps.png)
 
@@ -134,12 +136,14 @@ the bottom of the panel. The recording you save still contains the hidden data.
 | Source | Captures | Status |
 |---|---|---|
 | Any USB-UART adapter | Console text, timed by the computer | Not yet run on hardware |
-| RP2040 / RP2350 board over USB | 2 UARTs, 8 lines at 1 MS/s, 4 rails at 5 kS/s | Builds, not yet run on hardware |
-| ESP32-S3 board over USB or Wi-Fi | 2 UARTs, 8 lines on a dedicated core, 4 rails at 2 kS/s | Builds, not yet run on hardware |
+| RP2040 / RP2350 board over USB | 2 UARTs, 8 lines at 1 MS/s, 4 analog inputs at 5 kS/s | Builds, not yet run on hardware |
+| ESP32-S3 board over USB or Wi-Fi | 2 UARTs, 8 lines on a dedicated core, 4 analog inputs at 2 kS/s. [Up to 10](docs/setup.md#analog-inputs) if you give up some lines | Builds, not yet run on hardware |
 | [24 MHz 8-channel logic analyzer](docs/setup.md#24-mhz-8-channel-logic-analyzers) (HiLetgo and other Saleae clones), via `sigrok-cli` | 8 lines at up to 24 MS/s | Tested against a stand-in for `sigrok-cli` |
 | [Kingst LA1010 logic analyzer](docs/setup.md#kingst-la1010), via a development version of `sigrok-cli` | 16 lines at up to 16 MS/s, or 3 at 100 MS/s | Tested against a stand-in for `sigrok-cli`, never on a real LA1010 |
 | Other sigrok logic analyzers | Up to 16 lines | Tested against a stand-in for `sigrok-cli` |
 | Rigol oscilloscope over the network, via a [plugin](plugins/scpi-scope) | What is on its screen, up to 4 channels | Tested against a stand-in for the scope |
+| Arduino Mega 2560 over USB, or Ethernet with a shield | For 5 V boards: 3 UARTs, 8 lines at 20 kS/s, 16 analog inputs at 500 S/s | Tested on a simulated chip, not yet run on hardware |
+| [ShieldBuddy TC375](docs/setup.md#shieldbuddy-tc375) over USB | CAN and CAN FD. For 5 V boards: 3 UARTs, up to 13 lines, up to 16 analog inputs at 2 kS/s | Partly tested on a computer. The code for the chip itself has not been compiled or run yet |
 | Your own ESP32 or ESP8266 sketch, with the [library](docs/arduino.md) | Variables, states, timings and logs | Tested on a computer, not yet run on hardware |
 | Your own hardware | Anything a script can read or a board can print | [How to add it](docs/plugins.md) |
 | [Digilent Digital Discovery](docs/setup.md#digilent-digital-discovery) | Up to 32 lines, 8 of them at 20 MS/s | Tested against a stand-in for the SDK |
@@ -152,16 +156,27 @@ including the ones that say it didn't work.
 
 ## Use it on a board
 
-Read [board safety](docs/board-safety.md) first: probe inputs take 3.3 V at most.
+Read [board safety](docs/board-safety.md) first: probe inputs take 3.3 V at most,
+or 5 V on an Arduino Mega or a ShieldBuddy TC375.
 
 To turn a Raspberry Pi Pico, a Pico 2 or an ESP32-S3 board into a probe, choose **Set up
 a board as a probe** in the app and follow the steps on screen. It replaces the program on
 the board. This needs firmware images, which an app you built yourself lacks until you
 [build them](docs/setup.md#build-the-firmware-images). It has not been tried on a real board yet.
 
-Pins and rail names are in [`board.rs`](fw/targets/rp2040/src/board.rs). They
-travel to the app with the data, so there is nothing to configure on the
-computer. An ESP32-S3 can also stream over Wi-Fi: click **Wi-Fi** in the Probes
+Pins and names are in `board.rs`, one for the [RP2040](fw/targets/rp2040/src/board.rs) and one for
+the [ESP32-S3](fw/targets/esp32s3/src/board.rs). They travel to the app with the data, so there is
+nothing to configure on the computer. Every pin that can measure a voltage can be an
+[analog input](docs/setup.md#analog-inputs): a supply that is watched for sags, or any other signal.
+On the ESP32-S3 that includes lines D0 to D4.
+
+For 5 V boards there is the [Arduino Mega](docs/setup.md#arduino-mega-2560): a sketch you upload with the
+Arduino IDE, with sixteen analog inputs. Plug in an Ethernet shield and it also streams over the network.
+
+For CAN there is firmware for the [ShieldBuddy TC375](docs/setup.md#shieldbuddy-tc375), written in C++ with
+free tools. It is new, and nobody has run it on the board yet.
+
+An ESP32-S3 can also stream over Wi-Fi: click **Wi-Fi** in the Probes
 panel to tell it your network. The [setup guide](docs/setup.md) covers other boards, instruments,
 drivers and serial port permissions.
 

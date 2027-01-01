@@ -5,8 +5,9 @@
 //! served by interrupts on the first core.
 
 use crate::board;
+use crate::pins::{ANALOG_GPIOS, CH, LOGIC_MASK};
 use bbench_core_adc::{AdcConsumer, AdcProducer, AdcRing};
-use bbench_core_gpio::{EdgeConsumer, EdgeProducer, EdgeRing};
+use bbench_core_gpio::{EdgeConsumer, EdgeProducer, EdgeRing, pack_table};
 use bbench_core_proto::protocol::uart_flags;
 use bbench_core_uart::{UartConsumer, UartProducer, UartRing};
 use core::cell::RefCell;
@@ -14,7 +15,7 @@ use critical_section::Mutex;
 use esp_hal::Blocking;
 use esp_hal::analog::adc::{Adc, AdcCalCurve, AdcConfig, AdcPin, Attenuation};
 use esp_hal::gpio::interconnect::PeripheralInput;
-use esp_hal::peripherals::{ADC1, CPU_CTRL, GPIO, GPIO1, GPIO2, GPIO4, GPIO5};
+use esp_hal::peripherals::{ADC1, CPU_CTRL, GPIO, GPIO1, GPIO2, GPIO3, GPIO4, GPIO5, GPIO6, GPIO7, GPIO8, GPIO9, GPIO10};
 use esp_hal::system::{CpuControl, Stack};
 use esp_hal::time::Duration;
 use esp_hal::timer::PeriodicTimer;
@@ -53,12 +54,14 @@ pub fn start_logic(cpu: CPU_CTRL<'static>) -> EdgeConsumer<'static> {
 #[ram]
 fn watch(mut tx: EdgeProducer<'static>) {
     let port = GPIO::regs();
-    let mask = (1u32 << board::LINES.len()) - 1;
+    const PACK: [u8; 256] = pack_table(LOGIC_MASK);
+    // On the stack, for the same reason.
+    let pack = PACK;
     let mut last = None;
     loop {
-        let state = (port.in_().read().bits() >> board::FIRST_LINE) & mask;
+        let state = (port.in_().read().bits() >> board::FIRST_LINE) as u8 & LOGIC_MASK;
         if last != Some(state) {
-            tx.push(now(), state);
+            tx.push(now(), pack[state as usize] as u32);
             last = Some(state);
         }
     }
@@ -143,20 +146,51 @@ fn uart_b() {
     on_uart(1);
 }
 
-// ---- Rails ----
+// ---- Analog ----
 
-const CH: usize = board::RAILS.len();
-/// 32 readings per rail.
+/// Readings of each input per block.
 pub const ADC_BLOCK: usize = 32 * CH;
-const CONVERSION_HZ: u32 = board::RAIL_HZ * CH as u32;
-pub const CONVERSION_Q8: u32 = ((CLOCK_HZ as u64 * 256) / CONVERSION_HZ as u64) as u32;
+/// Whole microseconds, because that is what the timer counts.
+const CONVERSION_US: u32 = {
+    let us = 1_000_000 / (board::ANALOG_HZ * CH as u32);
+    if us < 100 { 100 } else { us }
+};
+pub const CONVERSION_Q8: u32 = CONVERSION_US * (CLOCK_HZ / 1_000_000) * 256;
 
 type Cal = AdcCalCurve<ADC1<'static>>;
 type Pin<P> = AdcPin<P, ADC1<'static>, Cal>;
-struct Rails {
+
+macro_rules! analog_pins {
+    ($($n:literal $pin:ident $gpio:ident),+) => {
+        /// The pins to measure: those listed in `board::ANALOG`.
+        pub struct AnalogPins {
+            $(pub $pin: Option<$gpio<'static>>,)+
+        }
+        struct Pins {
+            $($pin: Option<Pin<$gpio<'static>>>,)+
+        }
+        impl Pins {
+            fn new(pins: AnalogPins, c: &mut AdcConfig<ADC1<'static>>) -> Self {
+                Self { $($pin: pins.$pin.map(|p| c.enable_pin_with_cal(p, Attenuation::_11dB)),)+ }
+            }
+            /// Start a conversion on a GPIO, or fetch it if one is running.
+            #[inline(always)]
+            fn convert(&mut self, adc: &mut Adc<'static, ADC1<'static>, Blocking>, gpio: u8) -> nb::Result<u16, ()> {
+                match (gpio, self) {
+                    $(($n, Self { $pin: Some(p), .. }) => adc.read_oneshot(p),)+
+                    _ => Err(nb::Error::WouldBlock),
+                }
+            }
+        }
+    };
+}
+analog_pins!(1 gpio1 GPIO1, 2 gpio2 GPIO2, 3 gpio3 GPIO3, 4 gpio4 GPIO4, 5 gpio5 GPIO5,
+    6 gpio6 GPIO6, 7 gpio7 GPIO7, 8 gpio8 GPIO8, 9 gpio9 GPIO9, 10 gpio10 GPIO10);
+
+struct Analog {
     timer: PeriodicTimer<'static, Blocking>,
     adc: Adc<'static, ADC1<'static>, Blocking>,
-    pins: (Pin<GPIO1<'static>>, Pin<GPIO2<'static>>, Pin<GPIO4<'static>>, Pin<GPIO5<'static>>),
+    pins: Pins,
     tx: AdcProducer<'static, ADC_BLOCK>,
     block: [u16; ADC_BLOCK],
     /// When the first conversion of the block started.
@@ -164,55 +198,39 @@ struct Rails {
     filled: usize,
     started: bool,
 }
-impl Rails {
-    /// Start a conversion on rail `i`, or fetch it if one is running.
-    fn convert(&mut self, i: usize) -> nb::Result<u16, ()> {
-        match i {
-            0 => self.adc.read_oneshot(&mut self.pins.0),
-            1 => self.adc.read_oneshot(&mut self.pins.1),
-            2 => self.adc.read_oneshot(&mut self.pins.2),
-            _ => self.adc.read_oneshot(&mut self.pins.3),
-        }
+impl Analog {
+    fn convert(&mut self) -> nb::Result<u16, ()> {
+        self.pins.convert(&mut self.adc, ANALOG_GPIOS[self.filled % CH])
     }
 }
-static RAILS: Shared<Rails> = Mutex::new(RefCell::new(None));
+static ANALOG: Shared<Analog> = Mutex::new(RefCell::new(None));
 static SAMPLES: ConstStaticCell<AdcRing<ADC_BLOCK, 16>> = ConstStaticCell::new(AdcRing::new());
 
-pub fn start_rails(
-    adc: ADC1<'static>,
-    pins: (GPIO1<'static>, GPIO2<'static>, GPIO4<'static>, GPIO5<'static>),
-    mut timer: PeriodicTimer<'static, Blocking>,
-) -> AdcConsumer<'static, ADC_BLOCK> {
+pub fn start_analog(adc: ADC1<'static>, pins: AnalogPins, mut timer: PeriodicTimer<'static, Blocking>) -> AdcConsumer<'static, ADC_BLOCK> {
     let (tx, rx) = SAMPLES.take().split();
     let mut c = AdcConfig::new();
-    let a = Attenuation::_11dB;
-    let pins = (
-        c.enable_pin_with_cal::<_, Cal>(pins.0, a),
-        c.enable_pin_with_cal::<_, Cal>(pins.1, a),
-        c.enable_pin_with_cal::<_, Cal>(pins.2, a),
-        c.enable_pin_with_cal::<_, Cal>(pins.3, a),
-    );
+    let pins = Pins::new(pins, &mut c);
     timer.set_interrupt_handler(on_convert);
     critical_section::with(|cs| {
         timer.listen();
-        timer.start(Duration::from_micros(1_000_000 / CONVERSION_HZ as u64)).expect("conversion period fits the timer");
+        timer.start(Duration::from_micros(CONVERSION_US as u64)).expect("conversion period fits the timer");
         let adc = Adc::new(adc, c);
-        RAILS.borrow_ref_mut(cs).replace(Rails { timer, adc, pins, tx, block: [0; ADC_BLOCK], start: 0, filled: 0, started: false });
+        ANALOG.borrow_ref_mut(cs).replace(Analog { timer, adc, pins, tx, block: [0; ADC_BLOCK], start: 0, filled: 0, started: false });
     });
     rx
 }
 
 /// Each tick fetches the conversion started by the previous one, then starts the
-/// next. A conversion takes about a fifth of the period.
+/// next, which is done long before the tick after that.
 #[handler]
 #[ram]
 fn on_convert() {
     critical_section::with(|cs| {
-        let mut rails = RAILS.borrow_ref_mut(cs);
-        let Some(r) = rails.as_mut() else { return };
+        let mut analog = ANALOG.borrow_ref_mut(cs);
+        let Some(r) = analog.as_mut() else { return };
         r.timer.clear_interrupt();
         if r.started {
-            let Ok(mv) = r.convert(r.filled % CH) else { return };
+            let Ok(mv) = r.convert() else { return };
             r.block[r.filled] = mv.min(4095);
             r.filled += 1;
             if r.filled == ADC_BLOCK {
@@ -223,7 +241,7 @@ fn on_convert() {
         if r.filled == 0 {
             r.start = now();
         }
-        let _ = r.convert(r.filled % CH);
+        let _ = r.convert();
         r.started = true;
     });
 }

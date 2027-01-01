@@ -74,6 +74,11 @@ impl AdcChannel {
         assert!(nv <= i32::MAX as u64, "scale does not fit");
         Self { name, unit: Unit::Volt, symbol: "", scale_nano: nv as i32, offset_micro: 0 }
     }
+    /// A signal wired straight to the pin, such as a potentiometer. It reads in volts,
+    /// but unlike a `divider` it is not watched for sags, because it is meant to move.
+    pub const fn input(name: &'static str, vref_mv: u32, bits: u8) -> Self {
+        Self { unit: Unit::Other, symbol: "V", ..Self::divider(name, vref_mv, bits, 0, 1) }
+    }
     /// Any other sensor: `value = raw * scale_nano / 1e9 + offset_micro / 1e6`.
     pub const fn sensor(name: &'static str, symbol: &'static str, scale_nano: i32, offset_micro: i32) -> Self {
         Self { name, unit: Unit::Other, symbol, scale_nano, offset_micro }
@@ -165,6 +170,27 @@ mod tests {
             }
             Ok(())
         }
+    }
+
+    #[test]
+    fn an_input_reads_in_volts_but_is_not_a_rail() {
+        let mut ring = AdcRing::<2, 2>::new();
+        let core =
+            AdcCore::new(3, 12, [AdcChannel::divider("RAIL0", 4096, 12, 1, 1), AdcChannel::input("D0", 4096, 12)], 256, ring.split().1);
+        let info = DeviceInfo { flags: 0, tick_hz: 1_000_000, boot_id: 0, uid: [0; 8], name: "", firmware: "" };
+        let mut buf = [0; 256];
+        let mut m = ManifestWriter::new(&mut buf, &info);
+        core.describe(&mut m);
+        let n = m.finish().unwrap();
+        let seen: Vec<_> = Hello::parse(&buf[..n])
+            .unwrap()
+            .streams()
+            .map(|s| match s.desc {
+                StreamDesc::Adc { unit, symbol, scale_nano, .. } => (s.id, s.name, unit, symbol, scale_nano),
+                _ => panic!(),
+            })
+            .collect();
+        assert_eq!(seen, [(3, "RAIL0", Unit::Volt, "V", 2_000_000), (4, "D0", Unit::Other, "V", 1_000_000)]);
     }
 
     #[test]

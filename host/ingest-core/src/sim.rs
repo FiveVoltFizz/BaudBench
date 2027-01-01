@@ -5,6 +5,7 @@
 
 use crate::{Ns, record::Record};
 use bbench_core_adc::{AdcChannel, AdcCore, AdcProducer, AdcRing};
+use bbench_core_can::{CanCore, CanProducer, CanRing};
 use bbench_core_gpio::{EdgeProducer, EdgeRing, GpioCore};
 use bbench_core_proto::{Bench, CaptureCore, FrameSink, Full, HostCommand, TxBuffer, protocol::*};
 use bbench_core_uart::{UartCore, UartProducer, UartRing};
@@ -13,6 +14,7 @@ use bbench_net_tcp::{DEFAULT_PORT, NetCore, NetState};
 const TICK_HZ: u32 = 1_000_000;
 const BAUD: u32 = 115_200;
 const CHAR_S: f64 = 10.0 / BAUD as f64;
+const CAN_RATES: (u32, u32) = (500_000, 2_000_000);
 const ADC_CH: usize = 4;
 const ADC_N: usize = 256;
 /// 20 kS/s over four channels.
@@ -40,6 +42,11 @@ pub const SCENARIOS: &[ScenarioInfo] = &[
         id: "bus-traffic",
         title: "Four buses at once",
         blurb: "A flash chip, a sensor, a debug UART and an Ethernet PHY, decoded as they talk.",
+    },
+    ScenarioInfo {
+        id: "can-dropout",
+        title: "CAN node drops out",
+        blurb: "A supply dip upsets the bus. The motor controller falls silent, and the gateway notices later.",
     },
     ScenarioInfo { id: "healthy-boot", title: "Healthy boot", blurb: "A known-good reference to compare against." },
 ];
@@ -94,6 +101,8 @@ struct Board {
     edges: Vec<(f64, u8, bool)>,
     /// Piecewise linear voltage per rail.
     rails: [Vec<(f64, f64)>; ADC_CH],
+    /// Start, identifier, flags and data of CAN messages, in the order they win the bus.
+    can: Vec<(f64, u32, u8, Vec<u8>)>,
     /// The host does not read during these spans.
     stalls: Vec<(f64, f64)>,
     /// Transmissions lost entirely at these times.
@@ -210,6 +219,40 @@ impl Board {
             self.set(t + 128.0 * h, "MDIO", true);
         }
     }
+    /// Traffic of a small vehicle network. `down` are the times without the motor controller.
+    fn vehicle(&mut self, from: f64, to: f64, down: &[(f64, f64)]) {
+        const BRS: u8 = can_flags::FD | can_flags::RATE_SWITCH;
+        let up = |t: f64| !down.iter().any(|d| d.0 <= t && t < d.1);
+        let mut every = |ms: f64, phase: f64, node: bool, id: u32, flags: u8, data: &dyn Fn(u32) -> Vec<u8>| {
+            for n in 0.. {
+                let t = from + (phase + n as f64 * ms) * 1e-3;
+                if t >= to {
+                    break;
+                }
+                if !node || up(t) {
+                    self.can.push((t, id, flags, data(n)));
+                }
+            }
+        };
+        let rpm = |n: u32| 4 * (2200 + (n as f64 * 0.02).sin().mul_add(650.0, 0.0) as u32) as u16;
+        every(10.0, 0.0, true, 0x0C0, 0, &|n| {
+            let r = rpm(n).to_be_bytes();
+            vec![r[0], r[1], 0x64, 0x3A, 0, 0, (n % 16) as u8, (r[1] ^ n as u8) | 1]
+        });
+        every(10.0, 1.3, true, 0x0C8, 0, &|n| vec![0x12, (80 + n % 9) as u8, 0xFF, (n % 16) as u8]);
+        every(20.0, 2.1, false, 0x1A0, 0, &|n| {
+            let v = 5400 + (n % 40) as u16;
+            [v, v + 3, v - 2, v + 1].iter().flat_map(|w| w.to_be_bytes()).collect()
+        });
+        every(50.0, 3.7, false, 0x3A0, BRS, &|n| (0..24).map(|i| (i * 11 + n) as u8).collect());
+        every(100.0, 5.5, false, 0x2F0, 0, &|n| vec![0x80, (n / 10) as u8, 0x4D]);
+        every(1000.0, 7.0, false, 0x18FE_EE00, can_flags::EXTENDED, &|n| vec![(0x7B + n) as u8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+        every(500.0, 8.2, false, 0x7DF, 0, &|_| vec![2, 1, 0x0C, 0, 0, 0, 0, 0]);
+        every(500.0, 12.9, true, 0x7E8, 0, &|n| {
+            let r = rpm(n * 50).to_be_bytes();
+            vec![4, 0x41, 0x0C, r[0], r[1], 0, 0, 0]
+        });
+    }
     fn rom_banner(&mut self, t: f64, reason: &str) {
         self.say(t, 0, "ESP-ROM:esp32s3-20210327");
         self.say(t, 0, "Build:Mar 27 2021");
@@ -295,6 +338,32 @@ impl Board {
                 }
                 b.say(t0 + 2.41, 0, "I (2410) eth: link up, 100 Mbit/s full duplex");
             }
+            "can-dropout" => {
+                b.power_up(t0);
+                b.rom_banner(t0 + 0.060, POWER_ON);
+                b.app_start(t0 + 0.060);
+                b.sensor_poll(t0 + 0.40, len, 11);
+                b.say(t0 + 0.47, 0, "I (470) can: bus up, 500 kbit/s, data 2 Mbit/s");
+                let (from, mut dips, mut t) = (t0 + 0.48, vec![], 2.6043);
+                while t < len {
+                    // A load switches on; the supply of the transceivers gives way.
+                    b.ramp(0, t, 4.02, 0.0004);
+                    b.ramp(0, t + 0.012, 5.02, 0.0009);
+                    for (i, code) in [can_error::STUFF, can_error::FORM, can_error::CRC, can_error::ACK].iter().cycle().take(14).enumerate()
+                    {
+                        b.can.push((t + 0.0011 + i as f64 * 0.0007, *code as u32, can_flags::ERROR, vec![]));
+                    }
+                    dips.push((t, t + 0.84));
+                    b.say(
+                        t + 0.25,
+                        0,
+                        &format!("\x1b[0;31mE ({:.0}) gateway: 0x0C0 timeout, torque request dropped\x1b[0m", (t + 0.25 - t0) * 1e3),
+                    );
+                    b.say(t + 0.86, 0, &format!("I ({:.0}) gateway: motor controller is back", (t + 0.86 - t0) * 1e3));
+                    t += 3.7;
+                }
+                b.vehicle(from, len, &dips);
+            }
             "brownout-bootloop" => {
                 b.power_up(t0);
                 let (mut t, mut reason) = (t0 + 0.060, POWER_ON);
@@ -368,6 +437,14 @@ impl Board {
         }
         b.text.sort_by(|a, b| a.0.total_cmp(&b.0));
         b.edges.sort_by(|a, b| a.0.total_cmp(&b.0));
+        b.can.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut free = 0.0;
+        for (t, id, flags, data) in &mut b.can {
+            // One at a time, with three idle bits between them.
+            *t = t.max(free);
+            let (slow, fast) = CanMessage { id: *id, flags: *flags, len: data.len() as u8, data }.wire_bits();
+            free = *t + (slow + 3) as f64 / CAN_RATES.0 as f64 + fast as f64 / CAN_RATES.1 as f64;
+        }
         Some(b)
     }
 
@@ -414,9 +491,10 @@ pub struct SimProbe {
     uart: Vec<UartProducer<'static>>,
     gpio: EdgeProducer<'static>,
     adc: Option<AdcProducer<'static, ADC_N>>,
+    can: Option<CanProducer<'static, 64>>,
     /// `(end, console, bytes)` as the UART hardware would deliver them.
     chunks: Vec<(f64, usize, Vec<u8>)>,
-    at: (usize, usize, u64),
+    at: (usize, usize, u64, usize),
     state: u32,
     now: Ns,
     rate: f64,
@@ -473,7 +551,7 @@ impl SimProbe {
 
         let mut cores: Vec<Box<dyn CaptureCore + Send>> = vec![];
         let (gp, gc) = leak(EdgeRing::<1024>::new()).split();
-        let (mut uart, mut adc) = (vec![], None);
+        let (mut uart, mut adc, mut can) = (vec![], None, None);
         let (name, uid, ppm, ticks0) = match role {
             Role::Board => {
                 for (id, name) in [(0, "console"), (1, "telemetry")] {
@@ -486,6 +564,11 @@ impl SimProbe {
                 let (p, c) = leak(AdcRing::<ADC_N, 8>::new()).split();
                 adc = Some(p);
                 cores.push(Box::new(AdcCore::new(8, 12, RAILS, CONV_TICKS << 8, c)));
+                if !board.can.is_empty() {
+                    let (p, c) = leak(CanRing::<64, 64>::new()).split();
+                    can = Some(p);
+                    cores.push(Box::new(CanCore::new(12, "vehicle", CAN_RATES.0, CAN_RATES.1, c)));
+                }
                 ("Board probe (ESP32-S3)", *b"SIMBOARD", 38.0, 3_217_000.0)
             }
             Role::Logic => {
@@ -508,8 +591,9 @@ impl SimProbe {
             uart,
             gpio: gp,
             adc,
+            can,
             chunks,
-            at: (0, 0, 0),
+            at: (0, 0, 0, 0),
             state: 0,
             now: 0,
             rate: 1.0 + ppm * 1e-6,
@@ -564,6 +648,13 @@ impl SimProbe {
                 self.gpio.push(ticks, pins);
             }
             self.at.1 += 1;
+        }
+        while let Some((t, id, flags, data)) = self.board.can.get(self.at.3).filter(|m| m.0 + 0.0003 <= end) {
+            let ticks = self.ticks(*t);
+            if let Some(p) = &mut self.can {
+                p.push(ticks, CanMessage { id: *id, flags: *flags, len: data.len() as u8, data });
+            }
+            self.at.3 += 1;
         }
         if self.adc.is_some() {
             let block_s = ADC_N as f64 * CONV_TICKS as f64 / TICK_HZ as f64 / self.rate;

@@ -1,5 +1,5 @@
 //! BaudBench probe for RP2040 and RP2350: two UART receivers, eight logic
-//! lines at 1 MS/s and four rails at 5 kS/s each, streamed over USB-CDC.
+//! lines at 1 MS/s and four analog inputs at 5 kS/s each, streamed over USB-CDC.
 //! Pins and names live in `board.rs`.
 #![no_std]
 #![no_main]
@@ -8,11 +8,11 @@ mod board;
 mod capture;
 mod dma;
 
-use capture::{CLOCK_HZ, CONVERSION_US, EDGE_LATENCY, now};
 use bbench_core_adc::AdcCore;
 use bbench_core_gpio::GpioCore;
 use bbench_core_proto::{Bench, HostCommand, TxBuffer, protocol::DeviceInfo};
 use bbench_core_uart::UartCore;
+use capture::{CLOCK_HZ, CONVERSION_US, EDGE_LATENCY, now};
 use core::cell::RefCell;
 use core::panic::PanicInfo;
 use embassy_executor::Spawner;
@@ -34,7 +34,7 @@ bind_interrupts!(struct Irqs {
 
 /// Streams 0 and 1 are the UARTs.
 const LOGIC: u8 = 2;
-const RAILS: u8 = 3;
+const ANALOG: u8 = 3;
 
 /// A probe that stops is worse than one that reboots: the host sees a new boot id.
 #[panic_handler]
@@ -63,13 +63,13 @@ async fn main(_spawner: Spawner) {
     let uarts = [0, 1].map(|i| UartCore::new(i as u8, board::UART_NAMES[i], board::BAUD, CLOCK_HZ, capture::start_uart(i, board::BAUD)));
 
     let _adc = Adc::new_blocking(p.ADC, adc::Config::default());
-    let _rails = [
+    let _analog = [
         adc::Channel::new_pin(p.PIN_26, Pull::None),
         adc::Channel::new_pin(p.PIN_27, Pull::None),
         adc::Channel::new_pin(p.PIN_28, Pull::None),
         adc::Channel::new_pin(p.PIN_29, Pull::None),
     ];
-    let rails = AdcCore::new(RAILS, 12, board::RAILS, CONVERSION_US << 8, capture::start_rails([2, 3]));
+    let analog = AdcCore::new(ANALOG, 12, board::ANALOG, CONVERSION_US << 8, capture::start_analog([2, 3]));
 
     let Pio { mut common, mut sm0, .. } = Pio::new(p.PIO0, Irqs);
     let mut pins = [
@@ -106,7 +106,7 @@ async fn main(_spawner: Spawner) {
         name: board::NAME,
         firmware: concat!("bbench-fw-rp2040 ", env!("CARGO_PKG_VERSION")),
     };
-    let bench = RefCell::new(Bench::new(info, (uarts, logic, rails)));
+    let bench = RefCell::new(Bench::new(info, (uarts, logic, analog)));
 
     static SERIAL: StaticCell<[u8; 16]> = StaticCell::new();
     let serial = SERIAL.init_with(|| {

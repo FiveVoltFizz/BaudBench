@@ -2,7 +2,7 @@
 resolver = "3"
 members = [
     "protocol",
-    "fw/core-proto", "fw/core-uart", "fw/core-gpio", "fw/core-adc", "fw/net-usb", "fw/net-tcp",
+    "fw/core-proto", "fw/core-uart", "fw/core-gpio", "fw/core-adc", "fw/core-can", "fw/net-usb", "fw/net-tcp",
     "host/ingest-core", "host/probe-sigrok-sidecar", "host/probe-digilent-plugin",
     "host/flasher", "host/ui-timeline", "host/desktop-app",
 ]
@@ -26,6 +26,7 @@ bbench-core-proto = { path = "fw/core-proto" }
 bbench-core-uart = { path = "fw/core-uart" }
 bbench-core-gpio = { path = "fw/core-gpio" }
 bbench-core-adc = { path = "fw/core-adc" }
+bbench-core-can = { path = "fw/core-can" }
 bbench-net-tcp = { path = "fw/net-tcp" }
 bbench-ingest = { path = "host/ingest-core" }
 winresource = { version = "0.1.34", default-features = false }

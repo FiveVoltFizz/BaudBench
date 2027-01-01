@@ -197,6 +197,25 @@ impl CaptureCore for GpioCore<'_> {
     }
 }
 
+/// Look-up table that moves the lines in `mask` next to each other, lowest first, for
+/// ports where some lines in between are used for something else.
+pub const fn pack_table(mask: u8) -> [u8; 256] {
+    let mut table = [0; 256];
+    let mut state = 0;
+    while state < 256 {
+        let (mut bit, mut to) = (0, 0);
+        while bit < 8 {
+            if mask >> bit & 1 == 1 {
+                table[state] |= ((state >> bit & 1) as u8) << to;
+                to += 1;
+            }
+            bit += 1;
+        }
+        state += 1;
+    }
+    table
+}
+
 /// Finds edges in DMA buffers of port samples packed four 8-bit samples per word
 /// (oldest in the low byte), as produced by the RP2040 PIO sampler. Unchanged
 /// words cost one compare, so an idle 1 MS/s bus takes a few percent of an M0+.
@@ -234,6 +253,15 @@ impl PackedSampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packs_the_lines_that_are_left() {
+        let all = pack_table(0xff);
+        assert!((0..256).all(|s| all[s] as usize == s));
+        let t = pack_table(0b1110_0101);
+        assert_eq!(t[0b1010_0100], 0b10110);
+        assert_eq!(t[0b0001_1010], 0, "other lines must not leak in");
+    }
 
     #[derive(Default)]
     struct Log(Vec<(u64, u32)>, Vec<Gap>);

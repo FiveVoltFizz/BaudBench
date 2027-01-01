@@ -1,6 +1,6 @@
 //! What part of the session is on screen, and the cursors on it.
 
-use bbench_ingest::{Ns, Session, analyze::Place, decode::Format};
+use bbench_ingest::{Ns, Session, analyze::Place, can::Filter, decode::Format};
 use std::collections::HashSet;
 
 pub const MIN_SPAN: f64 = 200.0; // ns
@@ -33,11 +33,15 @@ pub struct View {
     pub hidden: HashSet<Place>,
     /// How serial ports are read: as text, or byte by byte.
     pub serial: Format,
+    /// CAN identifiers of interest. The others fade.
+    pub can: Filter,
     pub(crate) lane_scroll: f32,
     /// Scroll this lane into view.
     pub(crate) show_lane: Option<Place>,
     /// Ask the console to bring this time into view.
     pub reveal: Option<Ns>,
+    /// The same for the table of CAN messages.
+    pub reveal_can: Option<Ns>,
 }
 
 impl Default for View {
@@ -55,9 +59,11 @@ impl Default for View {
             rails: RailScale::Absolute,
             hidden: HashSet::new(),
             serial: Format::Ascii,
+            can: Filter::default(),
             lane_scroll: 0.0,
             show_lane: None,
             reveal: None,
+            reveal_can: None,
         }
     }
 }
@@ -183,6 +189,7 @@ impl View {
         self.go(first - span * 0.18, first + span * 1.25);
         self.show_lane = members.first().map(|&i| s.analyzer.findings[i].place);
         self.reveal = spans.first().map(|x| x.0);
+        self.reveal_can = self.reveal;
     }
 }
 

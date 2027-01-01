@@ -2,7 +2,7 @@
 //!
 //! | URI | what |
 //! |---|---|
-//! | `serial:///dev/cu.usbmodem1`, `serial://COM5` | BaudBench probe on USB. Add `?baud=` for one behind a UART adapter |
+//! | `serial:///dev/cu.usbmodem1`, `serial://COM5` | BaudBench probe on USB. Behind a UART adapter, `?baud=` sets the speed, which is otherwise found by trying |
 //! | `tcp://probe.local:7373`, `udp://192.168.1.9:7373` | BaudBench probe on the network |
 //! | `uart:///dev/ttyUSB0?baud=115200&name=console` | any plain USB-UART adapter, host timestamped |
 //! | `sim://brownout-bootloop` | virtual board running the real firmware cores. `?wifi` adds a pretend radio |
@@ -68,7 +68,8 @@ pub fn open(uri: &str, t0: Instant) -> io::Result<Box<dyn Link>> {
         "serial" if lines => Box::new(Lines::new(Serial(open_port(&u.target, u.number("baud", 115_200)?)?), t0, true)),
         "tcp" if lines => Box::new(Lines::new(Tcp::open(&u.target)?, t0, true)),
         "udp" if lines => Box::new(Lines::new(Udp::open(&u.target)?, t0, true)),
-        "serial" => Box::new(Serial(open_port(&u.target, u.number("baud", 115_200)?)?)),
+        "serial" if u.query.contains_key("baud") => Box::new(Serial(open_port(&u.target, u.number("baud", 115_200)?)?)),
+        "serial" => Box::new(AnySpeed::new(open_port(&u.target, SPEEDS[0])?)),
         "uart" => Box::new(PlainUart::open(&u, t0)?),
         "tcp" => Box::new(Tcp::open(&u.target)?),
         "udp" => Box::new(Udp::open(&u.target)?),
@@ -128,6 +129,79 @@ impl Link for Serial {
     }
     fn send(&mut self, b: &[u8]) -> io::Result<()> {
         self.0.write_all(b)
+    }
+}
+
+/// What BaudBench firmware uses behind a UART adapter: 115200 for the Arduino library,
+/// 500000 for the Mega, 921600 for the ESP32-S3 and 2000000 for the TC375. A port of the
+/// chip's own takes any.
+const SPEEDS: [u32; 4] = [115_200, 500_000, 921_600, 2_000_000];
+/// Several clock requests go out in this time, and each one should be answered.
+const PATIENCE: Duration = Duration::from_millis(1200);
+
+/// A port that tries one speed after the other until a whole frame arrives.
+struct AnySpeed<P = Box<dyn serialport::SerialPort>> {
+    port: P,
+    speed: usize,
+    since: Instant,
+    found: bool,
+    /// Read, but not handed on: the start of what may be the first good frame.
+    held: Vec<u8>,
+}
+impl<P> AnySpeed<P> {
+    fn new(port: P) -> Self {
+        Self { port, speed: 0, since: Instant::now(), found: false, held: vec![] }
+    }
+    /// Drop what does not decode from the front of `held`. Noise read at the wrong speed
+    /// is not damage worth counting.
+    fn search(&mut self) {
+        while let Some(end) = self.held.iter().position(|b| *b == 0) {
+            Deframer::new().feed(&self.held[..=end], |f| self.found |= f.is_ok());
+            if self.found {
+                return;
+            }
+            self.held.drain(..=end);
+        }
+        if self.held.len() > MAX_WIRE {
+            self.held.clear();
+        }
+    }
+}
+trait Speed: Read + Write + Send {
+    fn set(&mut self, baud: u32) -> io::Result<()>;
+}
+impl Speed for Box<dyn serialport::SerialPort> {
+    fn set(&mut self, baud: u32) -> io::Result<()> {
+        self.set_baud_rate(baud)?;
+        Ok(self.clear(serialport::ClearBuffer::Input)?)
+    }
+}
+impl<P: Speed> Link for AnySpeed<P> {
+    fn recv(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if !self.found {
+            let n = quiet(self.port.read(buf))?;
+            self.held.extend_from_slice(&buf[..n]);
+            self.search();
+        }
+        if self.found && !self.held.is_empty() {
+            let n = self.held.len().min(buf.len());
+            buf[..n].copy_from_slice(&self.held[..n]);
+            self.held.drain(..n);
+            return Ok(n);
+        }
+        if self.found {
+            return quiet(self.port.read(buf));
+        }
+        if self.since.elapsed() > PATIENCE {
+            self.speed = (self.speed + 1) % SPEEDS.len();
+            self.port.set(SPEEDS[self.speed])?;
+            self.held.clear();
+            self.since = Instant::now();
+        }
+        Ok(0)
+    }
+    fn send(&mut self, b: &[u8]) -> io::Result<()> {
+        self.port.write_all(b)
     }
 }
 
@@ -329,6 +403,59 @@ impl Link for Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sends a cut-off frame, then whole ones, all readable at one speed only.
+    struct Port {
+        baud: u32,
+        sends: Vec<u8>,
+    }
+    impl Read for Port {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            std::thread::sleep(Duration::from_millis(1));
+            let n = self.sends.len().min(50);
+            if self.baud != 500_000 {
+                buf[..n].copy_from_slice(&[0x5A; 50][..n]);
+                buf[n - 1] = 0;
+                return Ok(n);
+            }
+            buf[..n].copy_from_slice(&self.sends[..n]);
+            self.sends.drain(..n);
+            Ok(n)
+        }
+    }
+    impl Write for Port {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Speed for Port {
+        fn set(&mut self, baud: u32) -> io::Result<()> {
+            self.baud = baud;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_speed_of_a_port_is_found_and_nothing_bad_gets_through() {
+        let mut sends = vec![];
+        for i in 0..5u8 {
+            let mut wire = [0; MAX_WIRE];
+            let n = encode_frame(FrameHeaderV1::new(FrameType::Log, 0, 0, i as u16, 0), &[&[3], &[b'a' + i; 60]], &mut wire).unwrap();
+            sends.extend_from_slice(&wire[if i == 0 { 20 } else { 0 }..n]);
+        }
+        let mut l = AnySpeed::new(Port { baud: 115_200, sends });
+        let (mut rx, mut buf, mut seen) = (Deframer::new(), [0; 64], vec![]);
+        let start = Instant::now();
+        while seen.len() < 4 && start.elapsed() < Duration::from_secs(5) {
+            let n = l.recv(&mut buf).unwrap();
+            rx.feed(&buf[..n], |f| seen.push(f.expect("only whole frames").header.seq));
+        }
+        assert_eq!(seen, [1, 2, 3, 4]);
+        assert_eq!(l.port.baud, 500_000);
+    }
 
     #[test]
     fn buffered_chunks_stay_in_order() {

@@ -116,15 +116,17 @@
 <section id="hardware" class="wrap hardware" aria-labelledby="hw">
   <div class="lead">
     <h2 id="hw">Start with the board in your drawer</h2>
-    <p>Flash the open-source firmware and an RP2040 or ESP32-S3 becomes a probe for consoles, logic and rails. It only listens: it never drives a line on the board you’re testing. Already own a logic analyzer or a scope? It joins the same timeline.</p>
+    <p>Flash the open-source firmware and an RP2040, ESP32-S3 or Arduino Mega becomes a probe for consoles, logic and analog voltages: supplies, sensors, anything up to 3.3 V, 5 V on the Mega, or higher through a divider. It only listens: it never drives a line on the board you’re testing. Already own a logic analyzer or a scope? It joins the same timeline.</p>
   </div>
   <div>
     <table>
       <thead><tr><th scope="col">Source</th><th scope="col">What you get</th></tr></thead>
       <tbody>
-        <tr><th scope="row">RP2040 or RP2350</th><td>2 consoles, 8 lines at 1 MS/s, 4 rails at 5 kS/s</td></tr>
-        <tr><th scope="row">ESP32-S3, USB or Wi-Fi</th><td>2 consoles, 8 lines, 4 rails at 2 kS/s</td></tr>
-        <tr><th scope="row">Arduino and other boards that can print</th><td>Your own readings, a few hundred per second</td></tr>
+        <tr><th scope="row">RP2040 or RP2350</th><td>2 consoles, 8 lines at 1 MS/s, 4 analog inputs at 5 kS/s</td></tr>
+        <tr><th scope="row">ESP32-S3, USB or Wi-Fi</th><td>2 consoles, 8 lines, 4 analog inputs at 2 kS/s. <a href="https://github.com/FiveVoltFizz/BaudBench/blob/main/docs/setup.md#analog-inputs">Up to 10</a> if you give up some lines</td></tr>
+        <tr><th scope="row">Arduino Mega, USB or Ethernet</th><td>For 5 V boards: 3 consoles, 8 lines at 20 kS/s, <a href="https://github.com/FiveVoltFizz/BaudBench/blob/main/docs/setup.md#arduino-mega-2560">16 analog inputs</a> at 500 S/s</td></tr>
+        <tr><th scope="row">ShieldBuddy TC375, USB</th><td><a href="https://github.com/FiveVoltFizz/BaudBench/blob/main/docs/setup.md#shieldbuddy-tc375">CAN and CAN FD</a>, 3 consoles, 8 lines, 12 analog inputs at 2 kS/s. New, and not yet run on a board</td></tr>
+        <tr><th scope="row">Any board that can print</th><td>Your own readings, a few hundred per second</td></tr>
         <tr><th scope="row">Any USB-UART adapter</th><td>Serial console</td></tr>
         <tr><th scope="row">24 MHz 8-channel analyzers</th><td>8 lines at up to 24 MS/s, through sigrok</td></tr>
         <tr><th scope="row">Digilent Digital Discovery</th><td>Up to 32 lines, 8 of them at 20 MS/s</td></tr>

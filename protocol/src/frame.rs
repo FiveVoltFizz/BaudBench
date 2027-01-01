@@ -42,13 +42,15 @@ frame_types! {
     Log = 0x13,
     /// Whether the probe is on the network, and where.
     NetStatus = 0x14,
+    /// Messages seen on one CAN bus.
+    Can = 0x15,
     /// Host to device: send HELLO now.
     HelloReq = 0x20,
     /// Host to device: clock exchange request.
     SyncReq = 0x21,
     /// Host to device: start (1) or stop (0) capture.
     Capture = 0x22,
-    /// Host to device: change the baud rate of a UART stream.
+    /// Host to device: change the baud rate of a UART, or the nominal bit rate of a CAN bus.
     UartConfig = 0x23,
     /// Host to device: transmit bytes. Only honoured when HELLO advertises CAN_TX.
     UartWrite = 0x24,

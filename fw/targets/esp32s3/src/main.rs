@@ -1,6 +1,6 @@
 //! BaudBench probe for the ESP32-S3: two UART receivers, eight logic lines
-//! watched by a dedicated core and four rails at 2 kS/s each. Streams over the
-//! chip's built-in USB port, and over TCP once it has been told a network:
+//! watched by a dedicated core and four analog inputs at 2 kS/s each, or up to ten
+//! with fewer logic lines: see `board.rs`. Streams over the chip's built-in USB port, and over TCP once it has been told a network:
 //!
 //! bbench wifi /dev/cu.usbmodem101 "my network"
 #![no_std]
@@ -9,6 +9,7 @@
 mod board;
 mod capture;
 mod note;
+mod pins;
 mod storage;
 mod wifi;
 
@@ -20,24 +21,25 @@ use bbench_core_proto::protocol::{DeviceInfo, NetConfig, device_flags};
 use bbench_core_proto::{Bench, CaptureCore, HostCommand, TxBuffer};
 use bbench_core_uart::UartCore;
 use bbench_net_tcp::{DEFAULT_PORT, NetCore, STORED_LEN};
-use capture::{CLOCK_HZ, CONVERSION_Q8, EDGE_LATENCY};
+use capture::{AnalogPins, CLOCK_HZ, CONVERSION_Q8, EDGE_LATENCY};
 use core::cell::RefCell;
 use core::future::pending;
 use embassy_executor::Spawner;
 use embassy_net::{Stack, tcp::TcpSocket};
 use embassy_time::{Delay, Duration};
 use esp_hal::clock::CpuClock;
-use esp_hal::gpio::{AnyPin, Input, InputConfig, Pull};
+use esp_hal::gpio::{Input, InputConfig, InputPin, Pull};
 use esp_hal::rng::Rng;
 use esp_hal::timer::PeriodicTimer;
 use esp_hal::timer::timg::TimerGroup;
+use pins::is_analog;
 use static_cell::ConstStaticCell;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 /// Streams 0 and 1 are the UARTs.
 const LOGIC: u8 = 2;
-const RAILS: u8 = 3;
+const ANALOG: u8 = 3;
 
 /// A probe that stops is worse than one that reboots: the host sees a new boot id.
 #[panic_handler]
@@ -65,22 +67,16 @@ async fn main(_spawner: Spawner) {
         UartCore::new(1, board::UART_NAMES[1], board::BAUD, CLOCK_HZ, capture::start_uart(1, p.UART2, p.GPIO18)),
     ];
 
-    // Pull-downs keep unconnected lines quiet.
-    let lines: [AnyPin<'static>; 8] = [
-        p.GPIO6.into(),
-        p.GPIO7.into(),
-        p.GPIO8.into(),
-        p.GPIO9.into(),
-        p.GPIO10.into(),
-        p.GPIO11.into(),
-        p.GPIO12.into(),
-        p.GPIO13.into(),
-    ];
-    let _lines = lines.map(|l| Input::new(l, InputConfig::default().with_pull(Pull::Down)));
+    let (gpio6, _d0) = analog_or_logic(6, p.GPIO6);
+    let (gpio7, _d1) = analog_or_logic(7, p.GPIO7);
+    let (gpio8, _d2) = analog_or_logic(8, p.GPIO8);
+    let (gpio9, _d3) = analog_or_logic(9, p.GPIO9);
+    let (gpio10, _d4) = analog_or_logic(10, p.GPIO10);
+    let _others = [logic_line(p.GPIO11), logic_line(p.GPIO12), logic_line(p.GPIO13)];
     let mut logic = GpioCore::new(
         LOGIC,
         "logic",
-        board::LINES,
+        &pins::LOGIC_NAMES,
         CLOCK_HZ,
         board::MIN_PULSE_US * (CLOCK_HZ / 1_000_000),
         capture::start_logic(p.CPU_CTRL),
@@ -88,8 +84,20 @@ async fn main(_spawner: Spawner) {
     logic.latency_ticks = EDGE_LATENCY;
 
     let convert = PeriodicTimer::new(TimerGroup::new(p.TIMG1).timer0);
-    let samples = capture::start_rails(p.ADC1, (p.GPIO1, p.GPIO2, p.GPIO4, p.GPIO5), convert);
-    let rails = AdcCore::new(RAILS, 12, board::RAILS, CONVERSION_Q8, samples);
+    let analog_pins = AnalogPins {
+        gpio1: is_analog(1).then_some(p.GPIO1),
+        gpio2: is_analog(2).then_some(p.GPIO2),
+        gpio3: is_analog(3).then_some(p.GPIO3),
+        gpio4: is_analog(4).then_some(p.GPIO4),
+        gpio5: is_analog(5).then_some(p.GPIO5),
+        gpio6,
+        gpio7,
+        gpio8,
+        gpio9,
+        gpio10,
+    };
+    let samples = capture::start_analog(p.ADC1, analog_pins, convert);
+    let analog = AdcCore::new(ANALOG, 12, pins::ANALOG_CHANNELS, CONVERSION_Q8, samples);
 
     let mut uid = [0u8; 8];
     uid[..6].copy_from_slice(esp_hal::efuse::base_mac_address().as_bytes());
@@ -101,7 +109,7 @@ async fn main(_spawner: Spawner) {
         name: board::NAME,
         firmware: concat!("bbench-fw-esp32s3 ", env!("CARGO_PKG_VERSION")),
     };
-    let bench = RefCell::new(Bench::new(info, (uarts, logic, rails, net, note::Note::new())));
+    let bench = RefCell::new(Bench::new(info, (uarts, logic, analog, net, note::Note::new())));
     static TX: ConstStaticCell<TxBuffer<8192>> = ConstStaticCell::new(TxBuffer::new());
     let tx = TX.take();
 
@@ -138,6 +146,15 @@ async fn main(_spawner: Spawner) {
             esp_hal::system::software_reset();
         }
     }
+}
+
+/// The pull-down keeps an unconnected line quiet.
+fn logic_line(pin: impl InputPin + 'static) -> Input<'static> {
+    Input::new(pin, InputConfig::default().with_pull(Pull::Down))
+}
+
+fn analog_or_logic<P: InputPin + 'static>(gpio: u8, pin: P) -> (Option<P>, Option<Input<'static>>) {
+    if is_analog(gpio) { (Some(pin), None) } else { (None, Some(logic_line(pin))) }
 }
 
 fn hardware(c: HostCommand<'_>) {

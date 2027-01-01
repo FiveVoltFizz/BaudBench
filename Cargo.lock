@@ -442,6 +442,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bbench-core-can"
+version = "0.0.5-alpha"
+dependencies = [
+ "bbench-core-proto",
+ "heapless",
+]
+
+[[package]]
 name = "bbench-core-gpio"
 version = "0.0.5-alpha"
 dependencies = [
@@ -476,6 +484,7 @@ name = "bbench-ingest"
 version = "0.0.5-alpha"
 dependencies = [
  "bbench-core-adc",
+ "bbench-core-can",
  "bbench-core-gpio",
  "bbench-core-proto",
  "bbench-core-uart",

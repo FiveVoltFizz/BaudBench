@@ -875,7 +875,7 @@ impl Decoder {
         match &st.data {
             StreamData::Gpio(g) => self.logic(g, budget),
             StreamData::Uart(u) => self.port(u),
-            StreamData::Adc(_) => true,
+            StreamData::Adc(_) | StreamData::Can(_) => true,
         }
     }
 
@@ -1373,7 +1373,7 @@ impl Decoders {
                         self.ids += 1;
                         self.ports.push(Decoder::new(self.ids, source, stream, Protocol::Port));
                     }
-                    StreamData::Adc(_) => {}
+                    StreamData::Adc(_) | StreamData::Can(_) => {}
                 }
             }
         }

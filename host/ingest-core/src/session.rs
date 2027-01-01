@@ -3,6 +3,7 @@
 use crate::{
     Ns,
     analyze::{Analyzer, Finding, Kind, Place},
+    can::CanStore,
     clock::{ProbeClock, Quality},
     record::{LinkState, Record, parse_frame},
     store::{AnalogStore, EdgeStore, Severity, UartStore},
@@ -13,6 +14,7 @@ pub enum StreamData {
     Uart(UartStore),
     Gpio(EdgeStore),
     Adc(AnalogStore),
+    Can(CanStore),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -148,15 +150,21 @@ impl Source {
                 StreamDesc::Uart { .. } => StreamKind::Uart,
                 StreamDesc::Gpio { .. } => StreamKind::Gpio,
                 StreamDesc::Adc { .. } => StreamKind::Adc,
+                StreamDesc::Can { .. } => StreamKind::Can,
             };
             if let Some(old) = self.streams.iter_mut().find(|x| x.id == s.id && x.kind() == kind) {
-                if let (StreamData::Uart(u), StreamDesc::Uart { baud }) = (&mut old.data, s.desc) {
-                    u.baud = baud;
+                match (&mut old.data, s.desc) {
+                    (StreamData::Uart(u), StreamDesc::Uart { baud }) => u.baud = baud,
+                    (StreamData::Can(c), StreamDesc::Can { bitrate, data_bitrate }) => {
+                        (c.bitrate, c.data_bitrate) = (bitrate, data_bitrate);
+                    }
+                    _ => {}
                 }
                 continue;
             }
             let data = match s.desc {
                 StreamDesc::Uart { baud } => StreamData::Uart(UartStore::new(baud)),
+                StreamDesc::Can { bitrate, data_bitrate } => StreamData::Can(CanStore::new(bitrate, data_bitrate)),
                 StreamDesc::Gpio { width, lines } => {
                     let mut r = proto::Reader(lines);
                     let names =
@@ -178,12 +186,14 @@ impl Stream {
             StreamData::Uart(_) => StreamKind::Uart,
             StreamData::Gpio(_) => StreamKind::Gpio,
             StreamData::Adc(_) => StreamKind::Adc,
+            StreamData::Can(_) => StreamKind::Can,
         }
     }
     fn mark_gap(&mut self, g: GapRecord) {
         match &mut self.data {
             StreamData::Gpio(e) => e.mark_lost(),
             StreamData::Uart(u) => u.close_line(),
+            StreamData::Can(c) => c.resumed = g.t1,
             StreamData::Adc(_) => {}
         }
         self.gaps.push(g);
@@ -354,6 +364,13 @@ impl Session {
                     store.push(t, dt, a.samples());
                     end = t + (a.len() as f64 * dt) as Ns;
                     self.analyzer.on_analog(place, &stream.name, store, first);
+                }
+                (Payload::Can(c), StreamData::Can(store)) => {
+                    let first = store.messages.len();
+                    for (d, m) in c.iter() {
+                        end = end.max(store.push(epoch.ns(h.ticks + d), &m));
+                    }
+                    self.analyzer.on_can(place, &stream.name, store, first);
                 }
                 _ => {}
             }

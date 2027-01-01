@@ -14,7 +14,10 @@ use std::collections::VecDeque;
 const WINDOW: usize = 64;
 /// Freeze the map this often, so later drift does not disturb old data.
 const KNOT_EVERY: Ns = 10_000_000_000;
-const MAX_SKEW: f64 = 1e-3;
+/// Crystals stay within 100 ppm, but the ceramic resonator of an Arduino may be off by 5000.
+const MAX_SKEW: f64 = 1e-2;
+/// Arrival times are too noisy to believe in such a clock.
+const MAX_ARRIVAL_SKEW: f64 = 1e-3;
 
 #[derive(Clone, Copy)]
 struct Exchange {
@@ -147,7 +150,7 @@ impl ProbeClock {
         let my = a.iter().map(|p| p.1).sum::<f64>() / n;
         let sxx: f64 = a.iter().map(|p| ((p.0 - dev) as f64 - mx).powi(2)).sum();
         let sxy: f64 = a.iter().map(|p| ((p.0 - dev) as f64 - mx) * (p.1 - my)).sum();
-        let skew = if a.len() >= 8 { (sxy / sxx).clamp(-MAX_SKEW, MAX_SKEW) } else { 0.0 };
+        let skew = if a.len() >= 8 { (sxy / sxx).clamp(-MAX_ARRIVAL_SKEW, MAX_ARRIVAL_SKEW) } else { 0.0 };
         let base = a.iter().map(|p| p.1 - skew * (p.0 - dev) as f64).fold(f64::MAX, f64::min);
         self.retarget(Line { dev, host: dev as f64 + base, rate: 1.0 + skew }, dev);
     }
@@ -230,11 +233,19 @@ impl ProbeClock {
 mod tests {
     use super::*;
 
-    /// 60 s with 80 ppm skew and heavy one-sided jitter.
+    /// 60 s with heavy one-sided jitter.
     #[test]
     fn converges_despite_asymmetric_jitter() {
+        converges(80.0);
+    }
+    #[test]
+    fn a_ceramic_resonator_is_followed_too() {
+        converges(5000.0);
+        converges(-5000.0);
+    }
+    fn converges(ppm: f64) {
         let mut c = ProbeClock::default();
-        let dev = |h: f64| (h * (1.0 + 80e-6) + 5e6) as Ns;
+        let dev = |h: f64| (h * (1.0 + ppm * 1e-6) + 5e6) as Ns;
         let mut x = 7u64;
         let mut rnd = || {
             x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
@@ -247,7 +258,8 @@ mod tests {
             c.on_exchange(t1 as Ns, dev(t1 + up), dev(t1 + up + 5e3), (t1 + up + 5e3 + down) as Ns);
         }
         let Quality::Synced { error_ns, skew_ppm } = c.quality() else { panic!() };
-        assert!((skew_ppm + 80.0).abs() < 3.0, "{skew_ppm}");
+        let want = (1.0 / (1.0 + ppm * 1e-6) - 1.0) * 1e6;
+        assert!((skew_ppm - want).abs() < 3.0, "{skew_ppm}");
         assert!(error_ns < 200e3);
         let mut last = Ns::MIN;
         for i in 0..6000 {

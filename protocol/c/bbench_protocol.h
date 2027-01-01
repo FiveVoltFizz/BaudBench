@@ -17,6 +17,7 @@
 #define BB_TYPE_ADC          0x12u
 #define BB_TYPE_LOG          0x13u
 #define BB_TYPE_NET_STATUS   0x14u
+#define BB_TYPE_CAN          0x15u
 #define BB_TYPE_HELLO_REQ    0x20u
 #define BB_TYPE_SYNC_REQ     0x21u
 #define BB_TYPE_CAPTURE      0x22u
@@ -44,6 +45,20 @@
 #define BB_STREAM_UART           1u
 #define BB_STREAM_GPIO           2u
 #define BB_STREAM_ADC            3u
+#define BB_STREAM_CAN            4u
+#define BB_CAN_EXTENDED          1u
+#define BB_CAN_REMOTE            2u
+#define BB_CAN_FD                4u
+#define BB_CAN_RATE_SWITCH       8u
+#define BB_CAN_PASSIVE           16u
+#define BB_CAN_ERROR             32u
+#define BB_CAN_ERR_STUFF         1u
+#define BB_CAN_ERR_FORM          2u
+#define BB_CAN_ERR_ACK           3u
+#define BB_CAN_ERR_RECESSIVE     4u
+#define BB_CAN_ERR_DOMINANT      5u
+#define BB_CAN_ERR_CRC           6u
+#define BB_CAN_ERR_OTHER         7u
 
 /* Little endian on the wire. Matches memory layout on LE targets. */
 typedef struct {

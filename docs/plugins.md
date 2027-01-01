@@ -86,7 +86,8 @@ One JSON object per line. The first one introduces the source:
 {"hello": {"name": "Motor rig", "firmware": "1.0", "streams": [
   {"kind": "analog", "name": "SPEED", "unit": "rpm", "min": 0, "max": 6000},
   {"kind": "logic", "name": "io", "lines": ["nRST", "READY"]},
-  {"kind": "uart", "name": "console", "baud": 115200}]}}
+  {"kind": "uart", "name": "console", "baud": 115200},
+  {"kind": "can", "name": "bus", "bitrate": 500000}]}}
 ```
 
 It is shown on several lines here, but must be sent as one. Then the data:
@@ -97,6 +98,8 @@ It is shown on several lines here, but must be sent as one. Then the data:
 | `{"stream": "SPEED", "values": [1, 2, 3], "period": 0.001}` | Evenly spaced samples, `period` in seconds |
 | `{"stream": "io", "state": 3}` | Levels, first line in the lowest bit. Repeat it about 20 times a second: silence reads as "unknown" |
 | `{"stream": "console", "text": "boot\n"}` | Text. Use `"hex": "ff00"` for bytes |
+| `{"stream": "bus", "id": 291, "hex": "DE AD 01"}` | A CAN message. See [below](#can-messages) |
+| `{"stream": "bus", "error": "ack"}` | An error on the CAN bus: `stuff`, `form`, `ack`, `bit`, `crc` or `other` |
 | `{"stream": "SPEED", "lost": 12}` | Data is missing since the last line of this stream |
 | `{"log": "sensor 2 not found", "level": "warning"}` | A message about the source itself: `error`, `warning` or `info` |
 
@@ -105,6 +108,14 @@ clipped, with a warning. Volts (`"V"`) are also watched for sags and overshoots.
 
 If batches of `values` follow each other without a pause, add `"continuous": true`
 to that stream. Otherwise each batch is a capture of its own, as on an oscilloscope.
+
+### CAN messages
+
+`id` is a decimal number, as JSON has no other. Add `"extended": true` for a 29-bit identifier, which
+is assumed above 2047. `"remote": 8` instead of `hex` is a request for 8 bytes.
+
+For CAN FD, add `"fd": true`, or `"brs": true` if the data part was sent faster. Its speed is
+`"data_bitrate"` in the hello. `"t"` is the start of the message.
 
 ### Time
 

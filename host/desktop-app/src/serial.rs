@@ -46,11 +46,14 @@ pub fn level_box(ui: &mut Ui, c: &mut Console) {
 }
 
 pub fn time_box(ui: &mut Ui, c: &mut Console, cursor: &str) {
+    time_choice(ui, &mut c.time, cursor);
+}
+pub fn time_choice(ui: &mut Ui, time: &mut TimeMode, cursor: &str) {
     let times = [(TimeMode::Session, "Session time"), (TimeMode::Delta, "Since last row"), (TimeMode::Cursor, cursor)];
-    let now = times.iter().find(|l| l.0 == c.time).map_or("", |l| l.1);
+    let now = times.iter().find(|l| l.0 == *time).map_or("", |l| l.1);
     egui::ComboBox::from_id_salt("time").width(120.0).selected_text(now).show_ui(ui, |ui| {
         times.iter().for_each(|l| {
-            ui.selectable_value(&mut c.time, l.0, l.1);
+            ui.selectable_value(time, l.0, l.1);
         });
     });
 }

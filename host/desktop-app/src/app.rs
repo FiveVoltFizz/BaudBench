@@ -17,6 +17,7 @@ use bbench_ingest::{
 };
 use bbench_timeline::{
     Theme, View,
+    can::{self, CanTable},
     console::{Console, Show},
     gpu,
     theme::*,
@@ -36,6 +37,7 @@ enum Tab {
     Timeline,
     Console,
     Buses,
+    Can,
     Probes,
     Incidents,
     Measure,
@@ -65,6 +67,7 @@ pub struct App {
     view: View,
     console: Console,
     buses: Console,
+    can: CanTable,
     decoders: Decoders,
     input: serial::Input,
     /// Show the panels even though the session is only a console.
@@ -117,6 +120,7 @@ impl App {
             view: View::default(),
             console: Console::default(),
             buses: bus_console(),
+            can: CanTable::default(),
             decoders: Decoders::default(),
             input: Default::default(),
             panels: false,
@@ -157,11 +161,29 @@ impl App {
         }
     }
 
+    /// The CAN tab is there when a CAN bus is.
+    fn offer_can(&mut self, s: &Session) {
+        let wanted = can::buses(s).next().is_some();
+        if wanted == self.dock.find_tab(&Tab::Can).is_some() {
+            return;
+        }
+        if !wanted {
+            return self.dock.retain_tabs(|t| *t != Tab::Can);
+        }
+        let Some(next_to) = self.dock.find_tab(&Tab::Console) else { return };
+        if let Ok(leaf) = self.dock.leaf_mut(next_to.node_path()) {
+            // It must not take the place of what is being read.
+            let active = leaf.active;
+            leaf.append_tab(Tab::Can);
+            let _ = leaf.set_active_tab(active);
+        }
+    }
+
     fn reset(&mut self) {
         self.engine = None;
         self.session = Default::default();
         (self.view, self.console) = (View::default(), Console::default());
-        (self.buses, self.decoders) = (bus_console(), Decoders::default());
+        (self.buses, self.can, self.decoders) = (bus_console(), CanTable::default(), Decoders::default());
         self.incidents = (0, 0.0, vec![]);
         (self.input, self.panels) = (Default::default(), false);
         self.title.clear();
@@ -530,6 +552,7 @@ struct Tabs<'a> {
     view: &'a mut View,
     console: &'a mut Console,
     buses: &'a mut Console,
+    can: &'a mut CanTable,
     decoders: &'a mut Decoders,
     input: &'a mut serial::Input,
     theme: &'a Theme,
@@ -560,6 +583,45 @@ impl Tabs<'_> {
             });
         });
         self.buses.show(ui, self.s, self.decoders, self.view, t);
+    }
+
+    fn can_tab(&mut self, ui: &mut Ui) {
+        let t = self.theme;
+        Frame::new().inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let wrong = self.can.problem().map(str::to_owned);
+                let hint = format!("{}  Filter IDs: 123, 200-2FF, 7xx, !7DF", icon::FUNNEL);
+                let edit = egui::TextEdit::singleline(&mut self.can.filter).hint_text(hint).font(mono(12.5));
+                let edit = if wrong.is_some() { edit.text_color(t.error) } else { edit };
+                let r = ui.add(edit.desired_width((ui.available_width() - 520.0).clamp(110.0, 290.0)).margin(vec2(8.0, 4.0)));
+                if r.changed() {
+                    self.can.apply_filter(self.view);
+                }
+                r.on_hover_text(wrong.unwrap_or_else(|| {
+                    "Identifiers in hex. 7xx stands for any last digits, ! leaves one out, err is for errors. Other messages fade on the timeline.".into()
+                }));
+                for (by_id, label, hint) in [
+                    (false, "Messages", "Every message in the order it was sent"),
+                    (true, "By ID", "One row for each identifier, with its latest data and how often it comes"),
+                ] {
+                    let on = self.can.by_id == by_id;
+                    let text = RichText::new(label).font(sans(12.5)).color(if on { t.gold } else { t.muted });
+                    let r = ui.add(egui::Button::new(text).fill(if on { t.gold.gamma_multiply(0.16) } else { t.raised }));
+                    t.hover(ui, &r, t.text, 6);
+                    if r.on_hover_text(hint).clicked() {
+                        self.can.by_id = by_id;
+                    }
+                }
+                if !self.can.by_id {
+                    serial::time_choice(ui, &mut self.can.time, "From cursor A");
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let n = self.can.len();
+                    ui.label(RichText::new(format!("{n} message{}", if n == 1 { "" } else { "s" })).color(t.faint));
+                });
+            });
+        });
+        self.can.show(ui, self.s, self.view, t);
     }
 
     fn console_tab(&mut self, ui: &mut Ui) {
@@ -615,6 +677,7 @@ impl egui_dock::TabViewer for Tabs<'_> {
             Tab::Timeline => "Timeline",
             Tab::Console => "Console",
             Tab::Buses => "Bus data",
+            Tab::Can => "CAN",
             Tab::Decode => "Decode",
             Tab::Probes => "Probes",
             Tab::Incidents => "Incidents",
@@ -634,6 +697,7 @@ impl egui_dock::TabViewer for Tabs<'_> {
             Tab::Timeline => timeline::show(ui, self.s, self.decoders, self.incidents, self.view, self.theme, self.gpu),
             Tab::Console => self.console_tab(ui),
             Tab::Buses => self.bus_tab(ui),
+            Tab::Can => self.can_tab(ui),
             Tab::Decode => {
                 let f = Frame::new().inner_margin(pad);
                 f.show(ui, |ui| decode::show(ui, self.s, self.engine, self.decoders, self.view, self.theme));
@@ -681,7 +745,16 @@ impl eframe::App for App {
                     "measure" => self.reveal(Tab::Measure),
                     "decode" => self.reveal(Tab::Decode),
                     "buses" => self.reveal(Tab::Buses),
+                    "can" | "ids" => {
+                        self.can.by_id = part == "ids";
+                        self.offer_can(&self.session.clone().read().unwrap());
+                        self.reveal(Tab::Can);
+                    }
                     "bytes" => self.view.serial = Format::Hex,
+                    p if p.starts_with("filter=") => {
+                        self.can.filter = p["filter=".len()..].into();
+                        self.can.apply_filter(&mut self.view);
+                    }
                     _ => {}
                 }
             }
@@ -695,6 +768,7 @@ impl eframe::App for App {
         let shared = self.session.clone();
         {
             let s = shared.read().unwrap();
+            self.offer_can(&s);
             let moving = self.view.tick(ctx.input(|i| i.stable_dt).min(0.1), s.end);
             if moving {
                 ctx.request_repaint();
@@ -764,6 +838,7 @@ impl eframe::App for App {
                 view: &mut self.view,
                 console: &mut self.console,
                 buses: &mut self.buses,
+                can: &mut self.can,
                 decoders: &mut self.decoders,
                 input: &mut self.input,
                 theme: &theme,

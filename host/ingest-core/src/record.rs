@@ -102,6 +102,11 @@ fn describe(raw: &[u8]) -> Option<String> {
         Payload::Uart(u) => format!("{:?}", String::from_utf8_lossy(u.data)),
         Payload::Edges(e) => format!("{} edges from {:#b}", e.count, e.initial),
         Payload::Adc(a) => format!("{} samples", a.len()),
+        Payload::Can(c) => {
+            let mut s = crate::can::CanStore::new(1, 0);
+            c.iter().for_each(|(_, m)| _ = s.push(0, &m));
+            (0..s.messages.len()).map(|i| s.describe(i)).collect::<Vec<_>>().join(", ")
+        }
         Payload::Gap(g) => format!("lost {} reason {}", g.lost, g.reason),
         Payload::Hello(d) => format!("{} fw {}", d.device.name, d.device.firmware),
         Payload::Log { text, .. } => format!("{text:?}"),

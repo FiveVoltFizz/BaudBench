@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo run -p bbench-protocol --features std --bin bbench-protogen --locked
-      - run: git diff --exit-code -- protocol fw/arduino
+      - run: git diff --exit-code -- protocol fw/arduino fw/targets/tc375
 
   arduino:
     strategy:
@@ -67,6 +67,43 @@ jobs:
           done
           grep -q "control loop" build1/LiveDebug.ino.bin
           ! grep -q "control loop" build0/LiveDebug.ino.bin
+
+  mega:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - run: arduino-cli core update-index && arduino-cli core install arduino:avr && arduino-cli lib install Ethernet@2.0.2
+      - run: arduino-cli compile --fqbn arduino:avr:mega --warnings all fw/arduino/MegaProbe
+
+  tc375:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TOOLS: https://github.com/NoMore201/tricore-gcc-toolchain/releases/download/13.4.1/tricore-gcc-13.4.1-linux.tar.gz
+      TOOLS_SHA256: 22dbe2fc5195a24736b0b091a2f53f609ad0f6a35b45bfa8db8c2176c28f9a70
+      ILLD_COMMIT: 0ac35954997fc5045f25f477c29c169bd4dd23da
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the TriCore compiler
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/tools.tar.gz" "$TOOLS"
+          echo "$TOOLS_SHA256  $RUNNER_TEMP/tools.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/tools" && tar -xzf "$RUNNER_TEMP/tools.tar.gz" -C "$RUNNER_TEMP/tools"
+          dirname "$(find "$RUNNER_TEMP/tools" -name tricore-elf-g++ | head -1)" >> "$GITHUB_PATH"
+      - name: Get the parts of Infineon's drivers that are needed
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/Infineon/illd_release_tc3x "$RUNNER_TEMP/illd"
+          cd "$RUNNER_TEMP/illd"
+          git sparse-checkout set src/BaseSw/iLLD/TC3xx/Tricore src/BaseSw/Infra/Platform src/BaseSw/Infra/Ssw/TC3xx \
+            src/BaseSw/Infra/Sfr/TC37x src/BaseSw/Service/CpuGeneric examples/BaseFramework_TC37A
+          git checkout "$ILLD_COMMIT"
+      - run: make -j4 -C fw/targets/tc375 ILLD="$RUNNER_TEMP/illd"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tc375-firmware
+          path: fw/targets/tc375/build/tc375.hex
 
   rp2040:
     runs-on: ubuntu-latest

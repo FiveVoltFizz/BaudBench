@@ -5,6 +5,7 @@
 
 use crate::{
     Ns,
+    can::{CanId, CanStore, error_text},
     store::{AnalogStore, EdgeStore, Severity, UartStore},
 };
 use std::collections::HashMap;
@@ -120,6 +121,17 @@ struct ConsoleMonitor {
 }
 
 #[derive(Default)]
+struct BusMonitor {
+    /// The finding that collects errors, and when the last one was.
+    errors: Option<(usize, Ns)>,
+    /// Good messages since the last error.
+    good: u32,
+    ever: bool,
+    silent: HashMap<CanId, usize>,
+    swept: Ns,
+}
+
+#[derive(Default)]
 pub struct Analyzer {
     pub findings: Vec<Finding>,
     pub(crate) dirty: bool,
@@ -127,6 +139,7 @@ pub struct Analyzer {
     lines: HashMap<Place, LineMonitor>,
     consoles: HashMap<Place, ConsoleMonitor>,
     next_edge: HashMap<Place, usize>,
+    buses: HashMap<Place, BusMonitor>,
 }
 
 /// Beyond this the list is noise and only costs memory.
@@ -318,6 +331,58 @@ impl Analyzer {
             }
             self.lines.insert(place, m);
         }
+    }
+
+    /// Errors on a CAN bus, and nodes that stop sending.
+    pub fn on_can(&mut self, place: Place, name: &str, store: &CanStore, first: usize) {
+        let mut m = self.buses.remove(&place).unwrap_or_default();
+        for k in &store.messages[first..] {
+            let Some(id) = k.key() else {
+                // Errors less than half a second apart are one episode.
+                let i = match m.errors.filter(|e| k.t0 - e.1 < 500_000_000) {
+                    Some((i, _)) => i,
+                    None => self.add(place, Kind::Logic, Severity::Error, k.t0, format!("Errors on {name}"), String::new()),
+                };
+                let (new, f) = (m.errors.is_none_or(|e| e.0 != i), &mut self.findings[i]);
+                if !new {
+                    f.count += 1;
+                }
+                f.t1 = k.t1;
+                f.detail = if !m.ever && f.count > 10 {
+                    format!("No message got through yet. Check that the bus runs at {} bit/s, and its termination.", store.bitrate)
+                } else if f.detail.is_empty() {
+                    error_text(k.id).into()
+                } else {
+                    std::mem::take(&mut f.detail)
+                };
+                (m.errors, m.good) = (Some((i, k.t0)), 0);
+                self.dirty = true;
+                continue;
+            };
+            (m.good, m.ever) = (m.good + 1, true);
+            if let Some(i) = m.silent.remove(&id) {
+                let f = &mut self.findings[i];
+                f.t1 = k.t0;
+                f.detail = format!("Silent for {}", fmt_ns(f.t1 - f.t0));
+                self.dirty = true;
+            }
+        }
+        // Periodic messages that stay away while the rest of the bus goes on.
+        let now = store.messages.last().map_or(0, |l| l.t0);
+        if now - m.swept > 20_000_000 {
+            m.swept = now;
+            for (&id, s) in store.ids.iter().filter(|x| x.1.is_periodic()) {
+                let (Some(cycle), false) = (s.cycle(), m.silent.contains_key(&id)) else { continue };
+                // The first one that failed to come, which is what a cause has to precede.
+                let due = store.messages[s.last].t0.max(store.resumed) + cycle;
+                if now - due > (cycle * 4).max(50_000_000) {
+                    let title = format!("{name}: {id} stopped");
+                    let detail = format!("It came every {} until then", fmt_ns(cycle));
+                    m.silent.insert(id, self.add(place, Kind::Logic, Severity::Error, due, title, detail));
+                }
+            }
+        }
+        self.buses.insert(place, m);
     }
 
     pub fn on_lines(&mut self, place: Place, store: &UartStore, first: usize) {

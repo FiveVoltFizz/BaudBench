@@ -17,6 +17,7 @@ bbench-core-proto.workspace = true
 bbench-core-uart.workspace = true
 bbench-core-gpio.workspace = true
 bbench-core-adc.workspace = true
+bbench-core-can.workspace = true
 bbench-net-tcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -8,6 +8,7 @@
 //! The prose version of this contract is `docs/wire-spec.md`.
 #![cfg_attr(not(feature = "std"), no_std)]
 
+pub mod can;
 pub mod cobs;
 pub mod crc;
 pub mod frame;
@@ -16,6 +17,7 @@ pub mod host;
 pub mod payload;
 pub mod plugin;
 
+pub use can::*;
 pub use crc::crc16;
 pub use frame::{
     DecodeError, Deframer, EncodeError, Frame, FrameHeaderV1, FrameType, HEADER_LEN, MAGIC_V1, MAX_PAYLOAD, MAX_WIRE, encode_frame,

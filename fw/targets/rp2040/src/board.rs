@@ -22,13 +22,17 @@ pub const LINE_PULL: Pull = if cfg!(feature = "rp2350") { Pull::None } else { Pu
 pub const MIN_PULSE_US: u32 = 0;
 
 const VREF_MV: u32 = 3300;
-/// GP26 to GP29. The first three expect a 10k/10k divider, for rails up to 6.6 V.
-/// GP29 is wired to VSYS through 200k/100k on a Raspberry Pi Pico.
-pub const RAILS: [AdcChannel; 4] = [
+/// GP26 to GP29, all the analog pins there are. The first three expect a 10k/10k
+/// divider, for rails up to 6.6 V. GP29 is wired to VSYS through 200k/100k on a
+/// Raspberry Pi Pico. A `divider` is watched for sags like any supply. For another
+/// signal, wired straight to the pin, 0 to 3.3 V, use:
+///
+///     AdcChannel::input("POT", VREF_MV, 12),
+pub const ANALOG: [AdcChannel; 4] = [
     AdcChannel::divider("RAIL0", VREF_MV, 12, 10_000, 10_000),
     AdcChannel::divider("RAIL1", VREF_MV, 12, 10_000, 10_000),
     AdcChannel::divider("RAIL2", VREF_MV, 12, 10_000, 10_000),
     AdcChannel::divider("VSYS", VREF_MV, 12, 200_000, 100_000),
 ];
-/// Per rail.
-pub const RAIL_HZ: u32 = 5_000;
+/// Per input.
+pub const ANALOG_HZ: u32 = 5_000;

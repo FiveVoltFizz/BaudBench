@@ -8,6 +8,7 @@
 //! so a recording always reproduces exactly what was on screen.
 
 pub mod analyze;
+pub mod can;
 pub mod check;
 pub mod clock;
 pub mod decode;

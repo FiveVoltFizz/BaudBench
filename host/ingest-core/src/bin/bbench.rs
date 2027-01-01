@@ -37,6 +37,7 @@ const FIXTURES: &[(&str, &str, &[Role], f64)] = &[
     ("i2c-stuck-bus.bbench", "i2c-stuck-bus", &[Role::Board], 5.0),
     ("shorted-rail.bbench", "shorted-rail", &[Role::Board], 2.0),
     ("link-overrun.bbench", "link-overrun", &[Role::Board], 6.5),
+    ("can-dropout.bbench", "can-dropout", &[Role::Board], 5.0),
     ("healthy-boot.jsonl", "healthy-boot", &[Role::Board], 2.5),
 ];
 
@@ -92,17 +93,27 @@ fn decode(f: &Path, format: &str) -> Res {
     let s = Session::from_records(&load(f)?);
     let mut d = Decoders::default();
     while !d.update(&s) {}
-    if d.buses.is_empty() {
-        return Err("no line is named like part of a bus, such as SCL and SDA".into());
+    let can: Vec<_> = s
+        .shown()
+        .flat_map(|(_, src)| src.streams.iter().map(move |st| (src, st)))
+        .filter_map(|(src, st)| if let StreamData::Can(c) = &st.data { Some((src, c)) } else { None })
+        .collect();
+    if d.buses.is_empty() && can.is_empty() {
+        return Err("there is no CAN bus, and no line is named like part of a bus, such as SCL and SDA".into());
     }
-    let mut rows: Vec<_> =
-        d.buses.iter().filter(|b| s.is_shown(b.source)).flat_map(|b| (0..).map_while(|i| b.packet(i)).map(move |p| (b, p))).collect();
-    let at = |b: &bbench_ingest::decode::Decoder, t| s.sources[b.source].clock.to_session(t);
-    rows.sort_by_key(|(b, p)| at(b, p.t0));
+    let mut rows: Vec<(bbench_ingest::Ns, &str, String)> = vec![];
+    for b in d.buses.iter().filter(|b| s.is_shown(b.source)) {
+        let clock = &s.sources[b.source].clock;
+        rows.extend((0..).map_while(|i| b.packet(i)).map(|p| (clock.to_session(p.t0), b.protocol().name(), b.describe(p, format))));
+    }
+    for (src, c) in can {
+        rows.extend((0..c.messages.len()).map(|i| (src.clock.to_session(c.messages[i].t0), "CAN", c.describe(i))));
+    }
+    rows.sort_by_key(|r| r.0);
     let mut out = std::io::stdout().lock();
-    for (b, p) in rows {
+    for (t, name, text) in rows {
         use std::io::Write;
-        writeln!(out, "{:>12.6}  {:<5} {}", at(b, p.t0) as f64 * 1e-9, b.protocol().name(), b.describe(p, format))?;
+        writeln!(out, "{:>12.6}  {name:<5} {text}", t as f64 * 1e-9)?;
     }
     Ok(())
 }
@@ -260,6 +271,10 @@ fn print_report(s: &Session) {
                 StreamData::Uart(u) => format!("{} lines at {} baud", u.lines.len(), u.baud),
                 StreamData::Gpio(g) => format!("{} changes on {}", g.t.len(), g.names.join(" ")),
                 StreamData::Adc(a) => format!("{} samples", a.raw().len()),
+                StreamData::Can(c) => {
+                    let n = c.messages.len() - c.errors.len();
+                    format!("{n} messages with {} ids at {} bit/s, {} errors", c.ids.len(), c.bitrate, c.errors.len())
+                }
             };
             println!("  {:<12} {what}, {} gaps", st.name, st.gaps.len());
         }

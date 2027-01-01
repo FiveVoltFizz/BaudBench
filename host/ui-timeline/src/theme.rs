@@ -89,6 +89,12 @@ impl Theme {
     pub fn probe(&self, source: usize) -> Color32 {
         self.logic[source % self.logic.len()]
     }
+    /// Every CAN identifier keeps its color. Red stays reserved for errors.
+    pub fn can_id(&self, id: u32) -> Color32 {
+        let (l, r) = (&self.logic, &self.rails);
+        let all = [l[0], r[1], l[2], r[3], l[1], r[2], l[3], r[5], self.ok];
+        all[(id.wrapping_mul(0x9E37_79B9) >> 16) as usize % all.len()]
+    }
     /// Around the pause button. Brighter than `warning`, which has to be readable as text.
     pub fn pause(&self) -> Color32 {
         if self.dark { rgb(0xFF9A2E) } else { rgb(0xE06C00) }

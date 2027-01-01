@@ -132,8 +132,8 @@ load -x -t elf` or a debug probe. `elf2uf2-rs -d` also works for RP2040.
 |---|---|
 | GP1, GP5 | UART receivers |
 | GP6 to GP13 | Logic lines D0 to D7 |
-| GP26, GP27, GP28 | Rails through 10k/10k |
-| GP29 | VSYS, already divided on a Raspberry Pi Pico |
+| GP26, GP27, GP28 | [Analog](#analog-inputs): rails through 10k/10k |
+| GP29 | Analog: VSYS, already divided on a Raspberry Pi Pico |
 
 On a Pico W, GP29 is shared with the radio and reads nonsense.
 
@@ -190,8 +190,170 @@ USB-UART adapter on GPIO43 and GPIO44, build with
 | Pin | Signal |
 |---|---|
 | GPIO17, GPIO18 | UART receivers |
-| GPIO6 to GPIO13 | Logic lines D0 to D7 |
-| GPIO1, GPIO2, GPIO4, GPIO5 | Rails through 10k/10k |
+| GPIO6 to GPIO13 | Logic lines D0 to D7. D0 to D4 can be analog instead |
+| GPIO1, GPIO2, GPIO4, GPIO5 | [Analog](#analog-inputs): rails through 10k/10k |
+| GPIO3 | Free, can be analog |
+
+## Arduino Mega 2560
+
+A cheap probe for 5 V boards, with sixteen analog inputs. It is an Arduino sketch, so the app's
+**Set up a board as a probe** does not cover it. In the Arduino IDE:
+
+1. Under **Tools > Manage Libraries**, install **Ethernet**. It is needed even without a shield.
+2. Open [`fw/arduino/MegaProbe`](../fw/arduino/MegaProbe). Names, pins and dividers are in `board.h`.
+3. Measure the board's 5V pin and put the result in `SUPPLY_MV`. Every analog reading is compared
+   with that voltage, and USB gives anything from 4.6 to 5.2 V.
+4. Choose **Arduino Mega or Mega 2560** and the port, then upload.
+
+Then connect to the serial port in BaudBench. It finds the speed by itself. Close the Arduino serial
+monitor first. Connecting over USB restarts the probe, like any program that opens the port of a Mega.
+
+| Pin | Signal |
+|---|---|
+| 19, 17, 15 | UART receivers `uart1`, `uart2` and `uart3`, at 115200 until you change it in the app |
+| 22 to 29 | Logic lines D0 to D7 |
+| A0 to A3 | [Analog](#analog-inputs): rails up to 5 V, wired directly |
+| A4 to A15 | Analog: inputs, 0 to 5 V |
+| 4, 10, 50 to 53 | Used by the Ethernet shield. Leave them empty: even without a shield, the probe drives some of them for a moment when it starts |
+
+### With an Ethernet shield
+
+Plug in a shield with a W5100, W5200 or W5500 chip and a network cable. The same sketch finds it at
+the next start and gets an address from your router. To see it, connect over USB once: it is
+in the **LAN** row in the Probes panel. Then connect to that address, such as `tcp://192.168.1.50:7373`, from
+any computer on the network.
+
+- Without a router, as on a cable straight to a computer, the probe picks an address that starts
+  with 169.254. For a fixed one, set `STATIC_IP` in `board.h`.
+- One host at a time. USB wins, and the network can come back 3 seconds after USB goes quiet.
+- The stream is neither encrypted nor authenticated, and it carries whatever the console prints.
+  Keep it on a network you trust.
+
+### What it can keep up with
+
+These limits come from running the compiled sketch on a simulated chip:
+
+- **All analog inputs, the logic lines and one console printing nonstop at 115200** is what it
+  manages, over USB or a W5500 shield. USB is then almost full, and now and then a few characters
+  go missing.
+- **More than that overflows:** two busy consoles, or one on a W5100 shield. What is lost
+  is marked as a gap. Consoles that print now and then are no problem. Taking unused analog inputs out of
+  `board.h` frees the most room.
+- **Logic lines show levels, not buses.** They are looked at every 50 µs, so a shorter pulse can be missed,
+  and SPI or I²C cannot be decoded. Use another probe for those.
+
+## ShieldBuddy TC375
+
+A probe for CAN and CAN FD, on Hitex's board with an Infineon AURIX TC375 (KIT_A2G_TC375_ARD_SB). It also
+has three serial receivers, logic lines and up to sixteen analog inputs, all for 5 V signals.
+
+**This firmware has never run on a real board.** Its messages and timing are tested on a computer. The part
+that drives the chip has not been compiled yet: the CI job `tc375` is set up to do that.
+
+**1. Get the firmware.** Names, pins, dividers and bit rates are in
+[`board.h`](../fw/targets/tc375/board.h). Building needs two free downloads, on Linux or Windows:
+
+- The [TriCore GCC](https://github.com/NoMore201/tricore-gcc-toolchain/releases) compiler, with its `bin` folder on
+  the `PATH`. There is none for macOS.
+- Infineon's [iLLD drivers](https://github.com/Infineon/illd_release_tc3x)
+
+Then, in `fw/targets/tc375`:
+
+```bash
+make ILLD=/path/to/illd_release_tc3x
+```
+
+Without the compiler, let GitHub build it: a CI run that succeeds has the result as `tc375-firmware`.
+
+**2. Put it on the board** with Infineon's free Memtool, on Windows. Open `tc375.hex` and program it into the
+program flash (PFLASH). Leave the UCB sections alone: wrong values there can lock the chip for good.
+
+Fit jumper **JP601**, or the board's supply chip resets everything after 0.6 seconds.
+
+**3. Connect** to its serial port in BaudBench, which finds the speed by itself.
+
+| Pin | Signal |
+|---|---|
+| CAN header, 2 and 1 | CANH and CANL. 500 kbit/s and 2 Mbit/s for CAN FD data. Change the first in the app: right-click the lane |
+| 0, 15, 17 | UART receivers `uart0`, `uart1` and `uart2`, at 115200 until you change it in the app |
+| 25, 27, 29, 31, 33, 35, 37, 39 | Logic lines D0 to D7 |
+| 26, 28, 30, 32, 34 | Five more lines, if you add names for them to `LINES` |
+| A0 to A3 | [Analog](#analog-inputs): rails up to 5 V, wired directly |
+| A4 to A11 | Analog: inputs, 0 to 5 V |
+
+- The CAN header has a terminator. See [board safety](board-safety.md#can) before you connect it to a bus.
+- **For 12 V,** put 30k and 10k in front of an analog pin and write `rail(A0, "VBAT", 30000, 10000)`.
+- **At the wrong bit rate** the app shows only errors. The bit rate has to be known: it is not detected.
+- USB carries about 200 kB per second. A busy 500 kbit/s bus fits in that with everything else, but fast
+  logic signals do not. What is lost is marked as a gap.
+
+## CAN
+
+A CAN bus gets a lane on the timeline and a **CAN** tab next to the console. Any source can supply one: the
+ShieldBuddy above, or an adapter through a [plugin](plugins.md#can-messages). To try it without hardware, open
+`fixtures/can-dropout.bbench`.
+
+The table lists every message, or with **By ID** the latest one of each identifier, how often it comes, and
+which bytes changed. The filter takes identifiers in hexadecimal, and the lane follows it:
+
+| Filter | Shows |
+|---|---|
+| `0C0 1A0` | These two |
+| `100-1FF` | A range |
+| `7xx` | Any digit in place of `x` |
+| `!7DF` | All but this one |
+| `err` | Errors on the bus |
+
+Right-click a message to filter by it. Named signals from DBC files are not supported yet.
+
+## Analog inputs
+
+On the RP2040 and ESP32-S3, the stock firmware reads four voltages, as supplies behind a 10k/10k
+divider. To measure something else, edit `ANALOG` in the target's `board.rs`, then build and flash it
+again. On the Mega and the TC375 the list is in `board.h`.
+
+| | RP2040 and RP2350 | ESP32-S3 | Arduino Mega | ShieldBuddy TC375 |
+|---|---|---|---|---|
+| Pins | GP26 to GP29 | Any of GPIO1 to GPIO10 | A0 to A15 | A0 to A15 |
+| Range at the pin | 0 to 3.3 V | 0 to about 2.9 V | 0 to 5 V | 0 to 5 V |
+| Readings per second | 5,000 each | 2,000 each, or 10,000 shared by more than five | 8,000 shared: 500 each with all sixteen | 2,000 each |
+| Steps | 12 bits | 12 bits | 10 bits, about 5 mV | 12 bits |
+
+There are two kinds of input. Both read in volts:
+
+- **A rail** sits behind a divider and is watched: sags, overshoot and a supply that never
+  starts are reported.
+- **An input** is any other signal, wired straight to the pin, such as a potentiometer or a
+  sensor. It is only drawn, because it is meant to move.
+
+This gives the ESP32-S3 a potentiometer on GPIO3, and shows line D0 as a waveform:
+
+```rust
+pub const ANALOG: &[(u8, AdcChannel)] = &[
+    (1, rail("RAIL0")),
+    (2, rail("RAIL1")),
+    (3, input("POT")),
+    (6, input("D0")),
+];
+```
+
+A pin listed here stops being a logic line, and the other lines keep their names. GPIO11
+and up share their converter with Wi-Fi, so the build refuses them.
+
+On the RP2040, replace an entry with `AdcChannel::input("POT", VREF_MV, 12)`. All four of its
+analog pins are in the list already, and its logic lines cannot measure voltages.
+
+On the Mega and the TC375, a divider is written as its two resistors, in ohms. This is a 12 V supply behind 20k
+and 10k:
+
+```cpp
+rail(A0, "VIN", 20000, 10000),
+```
+
+- **This shows levels and slow changes, not fast edges.** At 2,000 readings per second,
+  anything above a few hundred hertz is misread. Keep serial and bus signals on logic lines.
+- **An unconnected input floats** and shows noise. Ground it or take it out of the list.
+- The pins are as fragile as ever: see [board safety](board-safety.md).
 
 ## 24 MHz 8-channel logic analyzers
 

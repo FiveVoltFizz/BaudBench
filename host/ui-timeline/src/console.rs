@@ -295,7 +295,11 @@ impl Console {
                         p.text(
                             pos2(x + 18.0, y),
                             Align2::LEFT_CENTER,
-                            if f.kind == Kind::Rail { "rail" } else { "logic" },
+                            match (f.kind, &s.stream(f.place).data) {
+                                (Kind::Rail, _) => "rail",
+                                (_, StreamData::Can(_)) => "CAN",
+                                _ => "logic",
+                            },
                             sans(12.0),
                             color,
                         );

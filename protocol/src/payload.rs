@@ -1,7 +1,10 @@
 //! Typed payloads. All integers are little endian. Decoders borrow from the
 //! frame and never panic on hostile input: a short read yields `None`.
 
-use crate::frame::{Frame, FrameType, MAX_PAYLOAD};
+use crate::{
+    can::CanMessages,
+    frame::{Frame, FrameType, MAX_PAYLOAD},
+};
 
 /// `FrameHeaderV1::flags` for `Uart` frames.
 pub mod uart_flags {
@@ -35,6 +38,32 @@ pub mod net_state {
     /// The last attempt failed. The probe keeps trying.
     pub const FAILED: u8 = 3;
 }
+/// `CanMessage::flags`.
+pub mod can_flags {
+    /// 29-bit identifier.
+    pub const EXTENDED: u8 = 1;
+    /// A request for data: it announces a length and carries nothing.
+    pub const REMOTE: u8 = 2;
+    /// CAN FD format.
+    pub const FD: u8 = 4;
+    /// The data went at the second, faster rate.
+    pub const RATE_SWITCH: u8 = 8;
+    /// Its sender is error passive.
+    pub const PASSIVE: u8 = 16;
+    /// Not a message but an error on the bus. `id` is a `can_error`.
+    pub const ERROR: u8 = 32;
+}
+/// What went wrong on a CAN bus, numbered like the error codes of Bosch controllers.
+pub mod can_error {
+    pub const STUFF: u8 = 1;
+    pub const FORM: u8 = 2;
+    pub const ACK: u8 = 3;
+    pub const RECESSIVE: u8 = 4;
+    pub const DOMINANT: u8 = 5;
+    pub const CRC: u8 = 6;
+    /// The controller cannot say.
+    pub const OTHER: u8 = 7;
+}
 /// `Gap::reason`.
 pub mod gap_reason {
     /// Capture ring overflowed because the link could not keep up.
@@ -52,6 +81,7 @@ pub enum StreamKind {
     Uart = 1,
     Gpio = 2,
     Adc = 3,
+    Can = 4,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -201,6 +231,11 @@ pub enum StreamDesc<'a> {
         /// What to print after a value, for example `rpm`.
         symbol: &'a str,
     },
+    /// `data_bitrate` is 0 on a bus without rate switching.
+    Can {
+        bitrate: u32,
+        data_bitrate: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,6 +296,12 @@ impl<'a> ManifestWriter<'a> {
             w.str8(symbol);
         });
     }
+    pub fn can(&mut self, id: u8, name: &str, bitrate: u32, data_bitrate: u32) {
+        self.record(id, StreamKind::Can, name, |w| {
+            w.bytes(&bitrate.to_le_bytes());
+            w.bytes(&data_bitrate.to_le_bytes());
+        });
+    }
     pub fn finish(self) -> Option<usize> {
         self.w.finish()
     }
@@ -315,6 +356,7 @@ impl<'a> Hello<'a> {
                 let symbol = r.str8().filter(|s| !s.is_empty()).unwrap_or(unit.symbol());
                 StreamDesc::Adc { unit, bits, scale_nano, offset_micro, symbol }
             }
+            4 => StreamDesc::Can { bitrate: r.u32()?, data_bitrate: r.u32()? },
             _ => return None,
         };
         Some(StreamInfo { id, name, desc })
@@ -344,7 +386,7 @@ impl Sync {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gap {
     pub reason: u8,
-    /// Bytes, edges or samples lost. 0 when unknown.
+    /// Bytes, edges, samples or messages lost. 0 when unknown.
     pub lost: u32,
     pub start_ticks: u64,
 }
@@ -518,6 +560,7 @@ pub enum Payload<'a> {
     Uart(UartData<'a>),
     Edges(Edges<'a>),
     Adc(Adc<'a>),
+    Can(CanMessages<'a>),
     Log { level: u8, text: &'a str },
     HelloReq,
     SyncReq { host_token: u64 },
@@ -548,6 +591,7 @@ impl<'a> Frame<'a> {
                 Payload::Edges(Edges { width_bytes, count: r.u16()?, initial: r.u32()?, body: r })
             }
             FrameType::Adc => Payload::Adc(Adc { period_q8: r.u32().filter(|&p| p > 0)?, raw: r.0 }),
+            FrameType::Can => Payload::Can(CanMessages(r)),
             FrameType::Log => {
                 let level = r.u8()?;
                 Payload::Log { level, text: core::str::from_utf8(r.0).unwrap_or("?") }

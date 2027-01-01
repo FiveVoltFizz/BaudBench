@@ -45,6 +45,17 @@ enum StreamMsg {
         #[serde(default)]
         continuous: bool,
     },
+    Can {
+        name: String,
+        #[serde(default = "default_bitrate")]
+        bitrate: u32,
+        /// Only for CAN FD with rate switching.
+        #[serde(default)]
+        data_bitrate: u32,
+    },
+}
+fn default_bitrate() -> u32 {
+    500_000
 }
 fn default_baud() -> u32 {
     115_200
@@ -52,7 +63,7 @@ fn default_baud() -> u32 {
 impl StreamMsg {
     fn name(&self) -> &str {
         match self {
-            Self::Uart { name, .. } | Self::Logic { name, .. } | Self::Analog { name, .. } => name,
+            Self::Uart { name, .. } | Self::Logic { name, .. } | Self::Analog { name, .. } | Self::Can { name, .. } => name,
         }
     }
 }
@@ -74,6 +85,18 @@ struct Msg {
     text: Option<String>,
     hex: Option<String>,
     lost: Option<u32>,
+    /// A CAN message: its identifier, with the bytes in `hex`.
+    id: Option<u32>,
+    #[serde(default)]
+    extended: bool,
+    #[serde(default)]
+    fd: bool,
+    #[serde(default)]
+    brs: bool,
+    /// Bytes that a remote request asks for.
+    remote: Option<u8>,
+    /// What went wrong on a CAN bus: stuff, form, ack, bit, crc or other.
+    error: Option<String>,
     log: Option<String>,
     level: Option<String>,
 }
@@ -100,6 +123,7 @@ impl Stream {
         let n = s.desc.name();
         match &s.desc {
             _ if n.is_empty() => return Err("a stream has no name".into()),
+            StreamMsg::Can { bitrate: 0, .. } => return Err(format!("{n}: bitrate must not be 0")),
             StreamMsg::Uart { baud: 0, .. } => return Err(format!("{n}: baud must not be 0")),
             StreamMsg::Logic { lines, .. } if !(1..=32).contains(&lines.len()) => {
                 return Err(format!("{n}: a logic stream has 1 to 32 lines, not {}", lines.len()));
@@ -257,6 +281,12 @@ impl Decoder {
             self.emit(FrameType::Gap, id, t, &[&g.to_bytes()]);
             self.streams[id].held = None;
         }
+        if matches!(self.streams[id].desc, StreamMsg::Can { .. }) {
+            return self.can(id, t, &m);
+        }
+        if m.id.is_some() || m.error.is_some() {
+            return Err(format!("{name}: only a can stream takes id or error"));
+        }
         let wrong = |what: &str| Err(format!("{name}: this stream does not take {what}"));
         match (&self.streams[id].desc, m.value, m.values, m.state, m.edges, m.text, m.hex) {
             (_, None, None, None, None, None, None) if m.lost.is_some() => Ok(()),
@@ -288,6 +318,7 @@ impl Decoder {
                 self.bytes(id, m.t.map(|_| t), &b, baud);
                 Ok(())
             }
+            (StreamMsg::Can { .. }, ..) => Ok(()),
             (StreamMsg::Analog { .. }, ..) => wrong("anything but one value or values"),
             (StreamMsg::Logic { .. }, ..) => wrong("anything but one state or edges"),
             (StreamMsg::Uart { .. }, ..) => wrong("anything but one text or hex"),
@@ -349,6 +380,7 @@ impl Decoder {
             (s.held, s.end) = (None, 0);
             match &s.desc {
                 StreamMsg::Uart { name, baud } => m.uart(i as u8, name, *baud),
+                StreamMsg::Can { name, bitrate, data_bitrate } => m.can(i as u8, name, *bitrate, *data_bitrate),
                 StreamMsg::Logic { name, lines } => m.gpio(i as u8, name, &lines.iter().map(|l| &**l).collect::<Vec<_>>()),
                 StreamMsg::Analog { name, unit, .. } => match unit.as_str() {
                     // The host looks for sags and overshoots on volts only.
@@ -492,6 +524,54 @@ impl Decoder {
             self.emit(FrameType::Edges, id, w.start_ticks(), &[w.payload()]);
             self.streams[id].end = w.last_ticks();
         }
+        Ok(())
+    }
+
+    fn can(&mut self, id: usize, t: u64, m: &Msg) -> Result<(), String> {
+        let name = self.streams[id].desc.name().to_owned();
+        if m.value.is_some() || m.values.is_some() || m.state.is_some() || m.edges.is_some() || m.text.is_some() {
+            return Err(format!("{name}: a can stream takes id and hex, or error"));
+        }
+        let flag = |on: bool, f: u8| if on { f } else { 0 };
+        let (number, flags, data, len);
+        if let Some(e) = &m.error {
+            let code = ["stuff", "form", "ack", "bit", "crc", "other"].iter().position(|x| x == e);
+            let code = code.ok_or_else(|| format!("{name}: error {e:?} is not stuff, form, ack, bit, crc or other"))?;
+            number =
+                [can_error::STUFF, can_error::FORM, can_error::ACK, can_error::RECESSIVE, can_error::CRC, can_error::OTHER][code] as u32;
+            (flags, data, len) = (can_flags::ERROR, vec![], 0);
+        } else {
+            let Some(n) = m.id else {
+                return if m.lost.is_some() { Ok(()) } else { Err(format!("{name}: a message needs an id")) };
+            };
+            let fd = m.fd || m.brs;
+            // A number this large can only be a long identifier.
+            let extended = m.extended || n > 0x7FF;
+            if n >= 1 << 29 {
+                return Err(format!("{name}: id {n} has more than 29 bits"));
+            }
+            data = match &m.hex {
+                Some(h) => unhex(h).ok_or_else(|| format!("{name}: {h:?} is not hexadecimal"))?,
+                None => vec![],
+            };
+            if m.remote.is_some() && (fd || !data.is_empty()) {
+                return Err(format!("{name}: a remote request carries no data, and is not part of CAN FD"));
+            }
+            let announced = m.remote.unwrap_or(data.len().min(255) as u8);
+            if !(0..16).any(|d| can_length(d, fd) as usize == (announced as usize).max(data.len())) {
+                let allowed = if fd { "0 to 8, 12, 16, 20, 24, 32, 48 or 64" } else { "0 to 8" };
+                return Err(format!("{name}: a message has {allowed} bytes, not {}", data.len().max(announced as usize)));
+            }
+            (number, len) = (n, announced);
+            flags = flag(extended, can_flags::EXTENDED)
+                | flag(m.remote.is_some(), can_flags::REMOTE)
+                | flag(fd, can_flags::FD)
+                | flag(m.brs, can_flags::RATE_SWITCH);
+        }
+        let mut w = CanWriter::new();
+        w.push(t, &CanMessage { id: number, flags, len, data: &data });
+        self.emit(FrameType::Can, id, t, &[w.payload()]);
+        self.streams[id].end = t;
         Ok(())
     }
 
@@ -704,5 +784,31 @@ mod tests {
         let mut d = Decoder::new(Instant::now(), true);
         assert!(play(&mut d, "\"t\":12,\"value\":3}\n").is_empty());
         assert_eq!(play(&mut d, "oops\n").len(), 1);
+    }
+
+    #[test]
+    fn can_messages() {
+        let hello =
+            r#"{"hello":{"name":"Adapter","clock_hz":1000000,"t":0,"streams":[{"kind":"can","name":"bus","data_bitrate":2000000}]}}"#;
+        let lines = [
+            hello,
+            r#"{"stream":"bus","t":100,"id":291,"hex":"DE AD 01"}"#,
+            r#"{"stream":"bus","t":400,"id":291,"extended":true,"remote":4}"#,
+            r#"{"stream":"bus","t":900,"id":419360512,"brs":true,"hex":"000102030405060708090A0B"}"#,
+            r#"{"stream":"bus","t":1500,"error":"ack"}"#,
+            r#"{"stream":"bus","t":1600,"id":1,"hex":"000102030405060708"}"#,
+            r#"{"stream":"bus","t":1700,"text":"no"}"#,
+        ];
+        let s = session(&(lines.join("\n") + "\n"));
+        let StreamData::Can(c) = &s.sources[0].streams[0].data else { panic!() };
+        let got: Vec<_> = (0..c.messages.len()).map(|i| (c.messages[i].kind(), c.describe(i))).collect();
+        let want = [
+            ("Data", "123  [3]  DE AD 01"),
+            ("Remote", "00000123  [4]  requested"),
+            ("FD fast", "18FEEF00  [12]  00 01 02 03 04 05 06 07 08 09 0A 0B"),
+            ("Error", "No acknowledge: nobody else received it"),
+        ];
+        assert_eq!(got, want.map(|(a, b)| (a, b.to_owned())));
+        assert!(s.sources[0].note.contains("takes id and hex"), "{}", s.sources[0].note);
     }
 }

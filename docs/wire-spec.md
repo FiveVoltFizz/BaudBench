@@ -59,6 +59,8 @@ Each stream record starts with its length (u16, not counting itself), then
 | 2 GPIO | `lines u8` (1 to 32), then one str8 name per line, lowest bit first |
 | 3 ADC | `unit u8` (0 V, 1 A, 2 °C, 255 other), `bits u8`, `scale_nano i32`, `offset_micro i32`, optional `symbol str8` to print after values, such as `rpm` |
 
+| 4 CAN | `bitrate u32`, `data_bitrate u32` in bits per second. The second is the speed of the data part of CAN FD messages, 0 if it does not change |
+
 An ADC value is `raw * scale_nano / 1e9 + offset_micro / 1e6`. Skip records of an
 unknown kind by their length, and ignore extra bytes at the end of a known one.
 
@@ -72,7 +74,7 @@ read immediately before the reply is encoded.
 
 `reason u8, reserved u8[3], lost u32, start_ticks u64`. Nothing is known about
 this channel between `start_ticks` and the header's `ticks`. `lost` counts bytes,
-edges or samples, 0 if unknown.
+edges, samples or CAN messages, 0 if unknown.
 
 | Reason | |
 |---:|---|
@@ -115,6 +117,28 @@ probes that can join a network. States: 0 not set up, 1 joining, 2 online,
 3 failed and retrying. The network's name is not included, because recordings are
 shared.
 
+### `0x15` CAN
+
+Messages seen on a CAN bus, one after the other until the payload ends:
+
+| Field | Type | Meaning |
+|---|---|---|
+| delta_ticks | unsigned LEB128 | Since the previous message. For the first one, since the header's `ticks` |
+| flags | u8 | See below |
+| len | u8 | Data bytes, 0 to 8, or up to 64 with CAN FD |
+| id | u32 | Identifier |
+| data | `len` bytes | Left out for remote requests and errors |
+
+The time is the **start** of the message. A controller that reports the end has to
+subtract the length on the wire, stuff bits included: see `wire_bits` in
+[`can.rs`](../protocol/src/can.rs) or `wireBits` in
+[`probe.cpp`](../fw/targets/tc375/probe.cpp).
+
+Flags: 1 extended (29-bit) identifier, 2 remote request, where `len` is what it asks for,
+4 CAN FD, 8 the data part was sent at `data_bitrate`, 16 the sender is error passive,
+32 an error on the bus instead of a message. An error has `len` 0, and `id` says what was wrong:
+1 stuffing, 2 form, 3 no acknowledgement, 4 recessive bit, 5 dominant bit, 6 CRC, 7 anything else.
+
 ## Host to device
 
 | Type | Payload |
@@ -122,7 +146,7 @@ shared.
 | `0x20` HELLO_REQ | none |
 | `0x21` SYNC_REQ | `host_token u64` |
 | `0x22` CAPTURE | `on u8` |
-| `0x23` UART_CONFIG | `baud u32`, for `channel`. The probe answers with a new HELLO |
+| `0x23` UART_CONFIG | `baud u32`, for `channel`: a UART, or the bit rate of a CAN bus. The probe answers with a new HELLO |
 | `0x24` UART_WRITE | Bytes to send on `channel`. Ignored unless HELLO sets flag 2 |
 | `0x25` NET_CONFIG | `ssid str8, password str8`. An empty name forgets the network. Ignored unless HELLO sets flag 4, and always on a network link. The probe may restart |
 

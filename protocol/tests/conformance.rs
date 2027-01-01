@@ -61,6 +61,28 @@ fn typed_payloads_round_trip() {
 }
 
 #[test]
+fn can_messages_round_trip() {
+    let vs = vectors();
+    let find = |n: &str| vs.iter().find(|v| v.name == n).map(|v| Frame { header: v.header, payload: &v.payload }.decode().unwrap());
+    let Some(Payload::Hello(h)) = find("hello_can") else { panic!() };
+    assert_eq!(h.streams().next().unwrap().desc, StreamDesc::Can { bitrate: 500_000, data_bitrate: 2_000_000 });
+    let Some(Payload::Can(c)) = find("can_five") else { panic!() };
+    let m: Vec<_> = c.iter().collect();
+    assert_eq!(m.iter().map(|x| x.0).collect::<Vec<_>>(), [0, 300, 300, 1_000, 1_500]);
+    assert_eq!((m[0].1.id, m[0].1.data), (0x0C0, &[0x1A, 0xF8, 0x00, 0x7D][..]));
+    assert_eq!((m[2].1.len, m[2].1.data.len()), (8, 0), "a request carries nothing");
+    assert!(m[3].1.is(can_flags::ERROR) && m[3].1.id == can_error::ACK as u32);
+    assert_eq!(m[4].1.data, b"twelve bytes");
+
+    let mut w = CanWriter::new();
+    let full = CanMessage { id: 1, flags: can_flags::FD, len: 64, data: &[7; 64] };
+    let n = (0..).take_while(|i| w.push(*i, &full)).count();
+    assert_eq!((n, w.count() as usize), (14, 14));
+    w.clear();
+    assert!(w.push(5, &full) && w.start_ticks() == 5);
+}
+
+#[test]
 fn network_settings_are_checked_and_stay_out_of_logs() {
     let vs = vectors();
     let find = |n: &str| vs.iter().find(|v| v.name == n).map(|v| Frame { header: v.header, payload: &v.payload }.decode().unwrap());
@@ -120,6 +142,7 @@ fn hostile_input_never_panics() {
             Some(Payload::Adc(a)) => {
                 a.samples().count();
             }
+            Some(Payload::Can(c)) => c.iter().for_each(|(_, m)| _ = m.wire_bits()),
             _ => {}
         }
         Deframer::new().feed(&payload, |_| {});

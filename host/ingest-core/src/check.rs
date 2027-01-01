@@ -90,6 +90,13 @@ impl Checker {
             Payload::Uart(u) => (Some(StreamKind::Uart), u.data.len(), h.ticks + u.span_ticks as u64),
             Payload::Edges(e) => (Some(StreamKind::Gpio), e.iter().count(), h.ticks + e.iter().last().map_or(0, |e| e.0)),
             Payload::Adc(a) => (Some(StreamKind::Adc), a.len(), h.ticks + ((a.len() as u64 * a.period_q8 as u64) >> 8)),
+            Payload::Can(c) => {
+                let n = c.iter().count();
+                if c.iter().last().is_none() {
+                    self.error("a Can frame has no message that can be read".into());
+                }
+                (Some(StreamKind::Can), n, h.ticks + c.iter().last().map_or(0, |m| m.0))
+            }
             _ => return,
         };
         let Some(hz) = self.tick_hz else {
@@ -153,6 +160,12 @@ impl Checker {
                     StreamKind::Adc
                 }
                 StreamDesc::Adc { .. } => StreamKind::Adc,
+                StreamDesc::Can { bitrate, .. } => {
+                    if bitrate == 0 {
+                        self.error(format!("{} has a bit rate of 0", s.name));
+                    }
+                    StreamKind::Can
+                }
             };
             self.streams.entry(s.id).or_insert(Seen { name: s.name.into(), kind, frames: 0, items: 0, end: 0, backwards: 0, state: None });
         }
@@ -199,9 +212,10 @@ impl Checker {
                 StreamKind::Uart => "bytes",
                 StreamKind::Gpio => "changes",
                 StreamKind::Adc => "samples",
+                StreamKind::Can => "messages",
             };
             self.r.facts.push(format!("{}: {:.0} {what}/s", s.name, s.items as f64 / seconds));
-            if s.frames == 0 && s.kind != StreamKind::Uart {
+            if s.frames == 0 && !matches!(s.kind, StreamKind::Uart | StreamKind::Can) {
                 self.warn(format!("{} sent nothing", s.name));
             }
             if s.backwards > 0 {

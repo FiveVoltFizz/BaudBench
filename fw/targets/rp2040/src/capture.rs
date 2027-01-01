@@ -23,8 +23,8 @@ pub const CLOCK_HZ: u32 = 1_000_000;
 pub const SAMPLE_US: u32 = 1;
 /// Conversions per block: two 16-bit results per word.
 pub const ADC_BLOCK: usize = WORDS * 2;
-/// 20 kS/s shared by the rails.
-pub const CONVERSION_US: u32 = CLOCK_HZ / (board::RAIL_HZ * board::RAILS.len() as u32);
+/// 20 kS/s shared by the analog inputs.
+pub const CONVERSION_US: u32 = CLOCK_HZ / (board::ANALOG_HZ * board::ANALOG.len() as u32);
 
 pub fn now() -> u64 {
     Instant::now().as_ticks()
@@ -141,21 +141,21 @@ fn UART1_IRQ() {
     on_uart(1);
 }
 
-// ---- Logic and rails ----
+// ---- Logic and analog ----
 
 struct Logic {
     blocks: PingPong,
     sampler: PackedSampler,
     tx: EdgeProducer<'static>,
 }
-struct Rails {
+struct Analog {
     blocks: PingPong,
     tx: AdcProducer<'static, ADC_BLOCK>,
 }
 static LOGIC: Handler<Logic> = Handler::new();
-static RAILS: Handler<Rails> = Handler::new();
+static ANALOG: Handler<Analog> = Handler::new();
 static LOGIC_BUFFERS: Buffers = Buffers::new();
-static RAIL_BUFFERS: Buffers = Buffers::new();
+static ANALOG_BUFFERS: Buffers = Buffers::new();
 static EDGES: ConstStaticCell<EdgeRing<1024>> = ConstStaticCell::new(EdgeRing::new());
 static SAMPLES: ConstStaticCell<AdcRing<ADC_BLOCK, 8>> = ConstStaticCell::new(AdcRing::new());
 
@@ -175,7 +175,7 @@ pub fn start_logic(channels: [u8; 2], fifo: *const u32, treq: TreqSel, run: impl
 }
 
 /// The ADC must be powered and its pads configured.
-pub fn start_rails(channels: [u8; 2]) -> AdcConsumer<'static, ADC_BLOCK> {
+pub fn start_analog(channels: [u8; 2]) -> AdcConsumer<'static, ADC_BLOCK> {
     let (tx, rx) = SAMPLES.take().split();
     let adc = pac::ADC;
     adc.fcs().write(|w| {
@@ -185,7 +185,7 @@ pub fn start_rails(channels: [u8; 2]) -> AdcConsumer<'static, ADC_BLOCK> {
     });
     adc.div().write(|w| w.set_int((48 * CONVERSION_US - 1) as u16));
     let mut blocks = PingPong::new(
-        &RAIL_BUFFERS,
+        &ANALOG_BUFFERS,
         channels,
         adc.fifo().as_ptr() as *const u32,
         DataSize::SIZE_HALFWORD,
@@ -195,12 +195,12 @@ pub fn start_rails(channels: [u8; 2]) -> AdcConsumer<'static, ADC_BLOCK> {
     let t = now();
     adc.cs().modify(|w| {
         w.set_ainsel(0);
-        w.set_rrobin((1 << board::RAILS.len()) - 1);
+        w.set_rrobin((1 << board::ANALOG.len()) - 1);
         w.set_start_many(true);
     });
     blocks.begin(t);
     // SAFETY: as above.
-    unsafe { RAILS.install(Rails { blocks, tx }) };
+    unsafe { ANALOG.install(Analog { blocks, tx }) };
     rx
 }
 
@@ -225,7 +225,7 @@ fn DMA_IRQ_1() {
                 }
             }
         }
-        if let Some(r) = RAILS.get() {
+        if let Some(r) = ANALOG.get() {
             loop {
                 let start = r.blocks.next_start();
                 match r.blocks.take() {

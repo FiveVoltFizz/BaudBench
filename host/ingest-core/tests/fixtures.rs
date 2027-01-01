@@ -310,3 +310,28 @@ fn the_list_of_a_live_session_is_saved_with_it() {
     assert_eq!((s.order.as_slice(), s.sources.len()), (&[1][..], 2));
     assert!(s.sources[0].frames > 0, "what it recorded is kept");
 }
+
+#[test]
+fn a_dropped_can_node_leads_back_to_the_supply() {
+    use bbench_ingest::can::CanId;
+    let s = Session::from_records(&bbench_ingest::sim::generate("can-dropout", &[bbench_ingest::sim::Role::Board], 3, 8.0).unwrap());
+    let (i, c) = s.sources[0]
+        .streams
+        .iter()
+        .enumerate()
+        .find_map(|(i, x)| if let StreamData::Can(c) = &x.data { Some((i, c)) } else { None })
+        .unwrap();
+    assert!(s.sources[0].streams[i].gaps.is_empty() && c.messages.len() > 1500);
+    assert!(c.messages.windows(2).all(|w| w[1].t0 >= w[0].t0 && w[1].t0 - w[0].t1 > -2_000), "one message at a time");
+    let id = |id| CanId { extended: false, id };
+    assert!((9_900_000..10_100_000).contains(&c.ids[&id(0x0C0)].cycle().unwrap()), "the interruption does not count");
+
+    let titles: Vec<_> = s.analyzer.findings.iter().map(|f| f.title.as_str()).collect();
+    let n = |t: &str| titles.iter().filter(|x| x.contains(t)).count();
+    assert_eq!((n("Errors on vehicle"), n("0C0 stopped"), n("0C8 stopped"), n("7E8 stopped")), (2, 2, 2, 0), "{titles:?}");
+    assert_eq!(n(" stopped"), 4, "{titles:?}");
+    let inc = s.incidents();
+    let first = inc.iter().find(|x| x.members.len() > 3).expect("one incident from rail to console");
+    let f: Vec<_> = first.members.iter().map(|&i| &s.analyzer.findings[i]).collect();
+    assert!(f[0].title.starts_with("VBUS_5V sagged") && f.iter().any(|f| f.title.contains("0x0C0 timeout")), "{f:#?}");
+}

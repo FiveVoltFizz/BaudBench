@@ -43,6 +43,24 @@ pub fn vectors() -> Vec<Vector> {
     let n = NetConfig { ssid: "bench", password: "not-a-secret" }.write(&mut net).unwrap();
     net.truncate(n);
 
+    let hello_can = {
+        let mut m = ManifestWriter::new(&mut buf, &dev);
+        m.can(12, "powertrain", 500_000, 2_000_000);
+        let n = m.finish().unwrap();
+        buf[..n].to_vec()
+    };
+    let mut c = CanWriter::new();
+    let fd = can_flags::FD | can_flags::RATE_SWITCH;
+    for (t, id, flags, len, data) in [
+        (8_000, 0x0C0, 0, 4, &[0x1A, 0xF8, 0x00, 0x7D][..]),
+        (8_300, 0x18FE_EE00, can_flags::EXTENDED, 2, &[0x7B, 0xFF]),
+        (8_300, 0x321, can_flags::REMOTE, 8, &[]),
+        (9_000, can_error::ACK as u32, can_flags::ERROR, 0, &[]),
+        (9_500, 0x1A0, fd, 12, b"twelve bytes"),
+    ] {
+        assert!(c.push(t, &CanMessage { id, flags, len, data }));
+    }
+
     vec![
         v("hello", FrameType::Hello, 0, 0, 0, 1_000, hello),
         v(
@@ -79,6 +97,8 @@ pub fn vectors() -> Vec<Vector> {
             NetStatus { state: net_state::ONLINE, port: 7373, ip: [192, 168, 1, 50] }.to_bytes().to_vec(),
         ),
         v("net_config", FrameType::NetConfig, 0, 0, 0, 0, net),
+        v("hello_can", FrameType::Hello, 0, 0, 9, 7_500, hello_can),
+        v("can_five", FrameType::Can, 12, 0, 10, 8_000, c.payload().to_vec()),
     ]
 }
 
@@ -144,6 +164,20 @@ pub fn c_header() -> String {
         ("BB_STREAM_UART", StreamKind::Uart as u8),
         ("BB_STREAM_GPIO", StreamKind::Gpio as u8),
         ("BB_STREAM_ADC", StreamKind::Adc as u8),
+        ("BB_STREAM_CAN", StreamKind::Can as u8),
+        ("BB_CAN_EXTENDED", can_flags::EXTENDED),
+        ("BB_CAN_REMOTE", can_flags::REMOTE),
+        ("BB_CAN_FD", can_flags::FD),
+        ("BB_CAN_RATE_SWITCH", can_flags::RATE_SWITCH),
+        ("BB_CAN_PASSIVE", can_flags::PASSIVE),
+        ("BB_CAN_ERROR", can_flags::ERROR),
+        ("BB_CAN_ERR_STUFF", can_error::STUFF),
+        ("BB_CAN_ERR_FORM", can_error::FORM),
+        ("BB_CAN_ERR_ACK", can_error::ACK),
+        ("BB_CAN_ERR_RECESSIVE", can_error::RECESSIVE),
+        ("BB_CAN_ERR_DOMINANT", can_error::DOMINANT),
+        ("BB_CAN_ERR_CRC", can_error::CRC),
+        ("BB_CAN_ERR_OTHER", can_error::OTHER),
     ]
     .iter()
     .fold(String::new(), |mut s, (n, v)| {

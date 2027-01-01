@@ -7,7 +7,7 @@ use bbench_ingest::{
     record::LinkState,
     session::{Incident, StreamData},
 };
-use bbench_timeline::{Theme, View, theme::*, timeline, view::clock_text};
+use bbench_timeline::{Theme, View, can, theme::*, timeline, view::clock_text};
 use eframe::egui::{self, Align2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use egui_phosphor::regular as icon;
 
@@ -110,6 +110,10 @@ pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View
                         if r.on_hover_text("Network settings").clicked() {
                             action = Some(Action::Network(si));
                         }
+                    } else if let (true, Some(net)) = (src.state == LinkState::Up, src.net) {
+                        // A probe on Ethernet needs no settings, only somewhere to read its address.
+                        row(ui, theme, "LAN", &wifi::status(net))
+                            .on_hover_text(src.network_uri().map_or("No network cable".into(), |u| format!("Also reachable at {u}")));
                     }
                 }
                 if let Some(e) = engine
@@ -132,6 +136,27 @@ pub fn probes(ui: &mut Ui, s: &Session, engine: Option<&Engine>, view: &mut View
                         StreamData::Adc(_) => {
                             lane_row(ui, theme, view, place, &st.name, lane_color(s, theme, place), "")
                                 .context_menu(|ui| menu(ui, s, engine, si, &mut action));
+                        }
+                        StreamData::Can(c) => {
+                            let note = format!("{}bit/s", can::bitrate(c));
+                            lane_row(ui, theme, view, place, &st.name, theme.probe(si), &note).context_menu(|ui| {
+                                if let Some(e) = engine {
+                                    ui.label("Bit rate");
+                                    for (b, text) in [
+                                        (125_000u32, "125 kbit/s"),
+                                        (250_000, "250 kbit/s"),
+                                        (500_000, "500 kbit/s"),
+                                        (1_000_000, "1 Mbit/s"),
+                                    ] {
+                                        if ui.selectable_label(b == c.bitrate, text).clicked() {
+                                            e.set_baud(si, st.id, b);
+                                            ui.close();
+                                        }
+                                    }
+                                    ui.separator();
+                                }
+                                menu(ui, s, engine, si, &mut action);
+                            });
                         }
                         StreamData::Uart(u) => {
                             let r = lane_row(ui, theme, view, place, &st.name, theme.text, &format!("{} baud", u.baud));
@@ -470,7 +495,24 @@ pub fn measure(ui: &mut Ui, s: &Session, view: &View, theme: &Theme) {
             });
             ui.add_space(12.0);
         }
-        if lanes.iter().any(|l| l.section == 1) {
+        if can::buses(s).next().is_some() {
+            egui::Grid::new("can").num_columns(4).min_col_width(col).max_col_width(col).show(ui, |ui| {
+                head(ui, ["CAN bus", "Messages", "Errors", "Load"]);
+                for (place, name, c) in can::buses(s) {
+                    let r = range(place);
+                    let all = c.messages.partition_point(|m| m.t0 < r.end) - c.messages.partition_point(|m| m.t0 < r.start);
+                    let at = |t| c.errors.partition_point(|&i| c.messages[i].t0 < t);
+                    let bad = at(r.end) - at(r.start);
+                    ui.add(egui::Label::new(RichText::new(name).color(theme.probe(place.source))).truncate());
+                    cell(ui, (all - bad).to_string());
+                    cell(ui, bad.to_string());
+                    cell(ui, format!("{:.1} %", c.load(r.start, r.end) * 100.0));
+                    ui.end_row();
+                }
+            });
+            ui.add_space(12.0);
+        }
+        if lanes.iter().any(|l| l.section == 1 && matches!(s.stream(l.place).data, StreamData::Gpio(_))) {
             egui::Grid::new("logic").num_columns(4).min_col_width(col).max_col_width(col).show(ui, |ui| {
                 head(ui, ["Net", "Edges", "Rate", "High"]);
                 for l in lanes.iter().filter(|l| l.section == 1) {

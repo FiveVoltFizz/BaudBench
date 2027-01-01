@@ -2,7 +2,7 @@
 //! rails, then logic, then consoles. Every lane shares one time axis.
 
 use crate::{
-    Theme, View,
+    Theme, View, can,
     gpu::Traces,
     theme::{bold, mono, mono_medium, sans},
     view::{RailScale, clock_text, nice_step},
@@ -83,6 +83,7 @@ pub fn lanes(s: &Session, theme: &Theme) -> Vec<Lane> {
                     section: 1,
                     bus: None,
                 })),
+                StreamData::Can(_) => out.push(Lane { place, name: st.name.clone(), color: theme.probe(si), section: 1, bus: None }),
                 StreamData::Uart(_) => out.push(Lane { place, name: st.name.clone(), color: theme.text, section: 2, bus: None }),
             }
         }
@@ -170,6 +171,7 @@ pub fn show(ui: &mut Ui, s: &Session, d: &Decoders, incidents: &[Incident], view
     let (scroll, pinch, shift) = ui.input(|i| (i.smooth_scroll_delta(), i.zoom_delta() as f64, i.modifiers.shift));
     let mut snapped = None;
     let mut tip = None;
+    let mut can_tip = None;
     if resp.contains_pointer() {
         let at = resp.hover_pos().unwrap_or(plot.center());
         let t = scale(view).t(at.x) as f64;
@@ -198,8 +200,8 @@ pub fn show(ui: &mut Ui, s: &Session, d: &Decoders, incidents: &[Incident], view
     let sc = scale(view);
     if let Some(at) = resp.hover_pos().filter(|_| resp.contains_pointer()) {
         let mut t = sc.t(at.x);
-        if let Some(i) = rects.iter().rposition(|r| r.y_range().contains(at.y)) {
-            let l = &lanes[i];
+        if let Some(at_lane) = rects.iter().rposition(|r| r.y_range().contains(at.y)) {
+            let l = &lanes[at_lane];
             if let Some((b, row)) = l.bus {
                 let clock = &s.sources[l.place.source].clock;
                 if let Some((packet, mark)) = d.buses[b].at(row, clock.to_device(t)) {
@@ -213,7 +215,26 @@ pub fn show(ui: &mut Ui, s: &Session, d: &Decoders, incidents: &[Incident], view
                     }
                     if let Some(e) = ends.into_iter().find(|e| (sc.x(*e) - at.x).abs() < 7.0) {
                         t = e;
-                        snapped = Some(pos2(sc.x(e), rects[i].center().y));
+                        snapped = Some(pos2(sc.x(e), rects[at_lane].center().y));
+                    }
+                }
+            } else if let StreamData::Can(c) = &s.stream(l.place).data {
+                let clock = &s.sources[l.place.source].clock;
+                // A message can be narrower than the pointer is precise.
+                let reach = (3.0 * sc.ns_per_pt) as Ns;
+                let d = clock.to_device(t);
+                let near = c.first_after(d - reach);
+                let hit = c.at(d).or_else(|| c.messages.get(near).filter(|m| m.t0 <= d + reach).map(|_| near));
+                if let Some(i) = hit {
+                    let m = &c.messages[i];
+                    let ends = [clock.to_session(m.t0), clock.to_session(m.t1)];
+                    can_tip = Some((l.place, i));
+                    if resp.double_clicked() {
+                        view.cursors = ends.map(Some);
+                    }
+                    if let Some(e) = ends.into_iter().find(|e| (sc.x(*e) - at.x).abs() < 7.0) {
+                        t = e;
+                        snapped = Some(pos2(sc.x(e), rects[at_lane].center().y));
                     }
                 }
             } else if let StreamData::Gpio(g) = &s.stream(l.place).data {
@@ -225,7 +246,7 @@ pub fn show(ui: &mut Ui, s: &Session, d: &Decoders, incidents: &[Incident], view
                 let near = [before, after].into_iter().flatten().min_by_key(|e| (e - t).abs());
                 if let Some(e) = near.filter(|e| (sc.x(*e) - at.x).abs() < 7.0) {
                     t = e;
-                    snapped = Some(pos2(sc.x(e), rects[i].center().y));
+                    snapped = Some(pos2(sc.x(e), rects[at_lane].center().y));
                 }
                 if let (true, Some(a), Some(b)) = (resp.double_clicked(), before, after) {
                     view.cursors = [Some(a.min(b)), Some(a.max(b))];
@@ -235,7 +256,7 @@ pub fn show(ui: &mut Ui, s: &Session, d: &Decoders, incidents: &[Incident], view
         view.hover = Some(t);
         if resp.clicked() && !resp.double_clicked() {
             view.cursors[shift as usize] = Some(t);
-            view.reveal = Some(t);
+            (view.reveal, view.reveal_can) = (Some(t), Some(t));
         }
         ui.set_cursor_icon(if resp.dragged() { CursorIcon::Grabbing } else { CursorIcon::Crosshair });
     }
@@ -288,6 +309,10 @@ pub fn show(ui: &mut Ui, s: &Session, d: &Decoders, incidents: &[Incident], view
         match &st.data {
             StreamData::Adc(a) => *y_range = analog(&mut tr, a, clock, sc, *r, l.color, view.rails, theme, ui, l.place),
             StreamData::Gpio(g) => digital(&mut tr, &pp, g, l.place.line, clock, sc, *r, l.color, theme),
+            StreamData::Can(c) => {
+                let (x, t) = (|t| sc.x(clock.to_session(t)), |x| clock.to_device(sc.t(x)));
+                can::lane(&pp, c, x, t, *r, &view.can, l.color, theme);
+            }
             StreamData::Uart(u) => console(&pp, u, clock, sc, *r, view.serial, theme),
         }
     }
@@ -331,14 +356,20 @@ pub fn show(ui: &mut Ui, s: &Session, d: &Decoders, incidents: &[Incident], view
         }
         line(b.describe(packet, b.format), mono(12.0), if mark.is_some() { theme.muted } else { theme.text });
         line(format!("\n{}", fmt_ns(packet.t1 - packet.t0)), mono(11.5), theme.faint);
-        job.wrap.max_width = 420.0;
-        let g = pp.layout_job(job);
-        let size = g.size() + vec2(18.0, 12.0);
-        let below = at.y + 20.0 + size.y < plot.bottom();
-        let y = if below { at.y + 20.0 } else { at.y - 14.0 - size.y };
-        let r = Rect::from_min_size(pos2((at.x + 12.0).min(plot.right() - size.x - 6.0).max(plot.left() + 4.0), y), size);
-        pp.rect(r, 6.0, theme.panel, Stroke::new(1.0, theme.line), egui::StrokeKind::Inside);
-        pp.galley(r.min + vec2(9.0, 6.0), g, theme.text);
+        tooltip(&pp, job, at, plot, theme);
+    }
+
+    if let (Some((place, i)), Some(at)) = (can_tip, resp.hover_pos().filter(|_| !resp.dragged()))
+        && let StreamData::Can(c) = &s.stream(place).data
+    {
+        let m = &c.messages[i];
+        let mut job = egui::text::LayoutJob::default();
+        let mut line = |text: String, font, color| job.append(&text, 0.0, egui::TextFormat::simple(font, color));
+        line(c.describe(i), mono_medium(12.5), if m.key().is_some() { theme.text } else { theme.error });
+        let mut notes = vec![m.kind().to_owned(), fmt_ns(m.t1 - m.t0)];
+        notes.extend(c.previous(i).map(|b| format!("{} after the one before", fmt_ns(m.t0 - c.messages[b].t0))));
+        line(format!("\n{}", notes.join(", ")), mono(11.5), theme.faint);
+        tooltip(&pp, job, at, plot, theme);
     }
 
     // --- Lane headers, over the traces
@@ -392,6 +423,12 @@ pub fn show(ui: &mut Ui, s: &Session, d: &Decoders, incidents: &[Incident], view
             StreamData::Gpio(g) => {
                 let v = g.state_at(d_time).map_or("–", |s| if s >> l.place.line & 1 == 1 { "1" } else { "0" });
                 hp.text(pos2(right, y), Align2::RIGHT_CENTER, v, mono_medium(13.0), theme.text);
+            }
+            StreamData::Can(c) => {
+                // How busy the bus is on average, over what is on screen.
+                let (a, b) = (clock.to_device(view.t0.max(0.0) as Ns), clock.to_device((view.t1 as Ns).min(s.end)));
+                let load = if b > a { format!("{:.0} %", c.load(a, b) * 100.0) } else { "–".into() };
+                hp.text(pos2(right, y), Align2::RIGHT_CENTER, load, mono_medium(12.0), theme.text);
             }
             StreamData::Uart(u) => {
                 hp.text(pos2(right, y), Align2::RIGHT_CENTER, format!("{}", u.baud), mono(11.0), theme.faint);
@@ -619,6 +656,18 @@ fn digital(
             tr.line(pos2(v, hi), pos2(v, lo), if packed { 1.0 } else { 1.4 }, if packed { color.gamma_multiply(0.55) } else { color }, 0.0);
         }
     }
+}
+
+/// A box next to the pointer, moved to stay inside the plot.
+fn tooltip(p: &egui::Painter, mut job: egui::text::LayoutJob, at: Pos2, plot: Rect, theme: &Theme) {
+    job.wrap.max_width = 420.0;
+    let g = p.layout_job(job);
+    let size = g.size() + vec2(18.0, 12.0);
+    let below = at.y + 20.0 + size.y < plot.bottom();
+    let y = if below { at.y + 20.0 } else { at.y - 14.0 - size.y };
+    let r = Rect::from_min_size(pos2((at.x + 12.0).min(plot.right() - size.x - 6.0).max(plot.left() + 4.0), y), size);
+    p.rect(r, 6.0, theme.panel, Stroke::new(1.0, theme.line), egui::StrokeKind::Inside);
+    p.galley(r.min + vec2(9.0, 6.0), g, theme.text);
 }
 
 /// Boxes with the value of every byte, or one bar per transfer when they get too small.

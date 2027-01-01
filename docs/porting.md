@@ -7,12 +7,18 @@ sync, loss accounting and the manifest are already done.
 stock Rust. [`fw/targets/esp32s3`](../fw/targets/esp32s3) shows a dual-core chip
 and a network link.
 
+For a chip without good Rust support, [`fw/arduino/MegaProbe`](../fw/arduino/MegaProbe) does the same in
+C++ on 8 KB of memory. `probe.cpp`, `probe.h` and `rings.h` know nothing of the chip, apart from the
+ring sizes; `capture.cpp` is where its registers are. [`fw/targets/tc375`](../fw/targets/tc375) is the version
+for a large chip: three cores, no interrupts, and CAN.
+
 ## Pieces
 
 | Crate | You supply |
 |---|---|
 | `core-uart` | Bytes and the time the last one ended |
 | `core-gpio` | `(time, port state)` for every change, or packed samples from DMA |
+| `core-can` | Each message and the time it ended |
 | `core-adc` | Blocks of interleaved conversions and the time of the first |
 | `net-usb` | An `embassy-usb` driver |
 | `net-tcp` | Any `embedded-io-async` reader and writer: a socket, or a USB serial port. `serve_cable_first` shares the probe between both |
@@ -24,7 +30,8 @@ let bench = RefCell::new(Bench::new(info, (uarts, logic, rails)));
 bbench_net_usb::serve(&bench, tx, sender, receiver, Delay, now, |command| { /* set baud */ }).await
 ```
 
-A sensor that is not a voltage is an `AdcChannel::sensor`, with its own unit. For
+A supply is an `AdcChannel::divider` and is watched for sags. Any other voltage is an
+`AdcChannel::input`, and a sensor with its own unit is an `AdcChannel::sensor`. For
 anything else, implement `CaptureCore` and add it to the tuple. If a few hundred
 readings per second are enough, [JSON lines](plugins.md#json-lines) need no port at all.
 
