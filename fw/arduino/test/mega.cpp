@@ -9,7 +9,14 @@
 EspClass ESP;
 static uint64_t started;
 // Starts shortly before it wraps, and runs 0.4 % fast, like a poor resonator.
-static uint64_t ticks64() { return 0xFFFFFFFFull - 2 * TICK_HZ + (uint64_t)((double)(micros64() - started) * 2.008); }
+static uint64_t real() { return 0xFFFFFFFFull - 2 * TICK_HZ + (uint64_t)((double)(micros64() - started) * 2.008); }
+// A busy computer may stop this program for a while. The chip's clock then stands still too:
+// it advances by at most `most` in one pass of the main loop, and catches up over the next ones.
+static uint64_t shown, most = TICK_HZ / 1000;
+static uint64_t ticks64() {
+    const uint64_t t = real();
+    return t < shown + most ? t : shown + most;
+}
 static uint32_t pretend;
 static bool pretending = false;
 uint32_t stamp() { return ticks(); }
@@ -48,7 +55,9 @@ struct Nothing : Link {
 int main(int, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     started = micros64();
+    shown = real();
     const bool onCable = !strcmp(argv[1], "cable"), flood = !strcmp(argv[1], "flood");
+    if (flood) most = 60ull * TICK_HZ; // here it has to overflow
     static Socket s(onCable ? 63 : 2048);
     static Nothing none;
     const uint8_t id[8] = {1, 2, 3, 4, 5, 6, 7, 8};
@@ -64,7 +73,7 @@ int main(int, char **argv) {
     const char text[] = "Hello from the board\r\n";
     while (micros64() - started < 30000000) {
         if (s.accept() && !onCable) probe.accepted();
-        const uint64_t t = ticks64();
+        const uint64_t t = shown = ticks64();
         // In the order the interrupts would run.
         for (;;) {
             uint64_t first = line < conversion ? line : conversion;

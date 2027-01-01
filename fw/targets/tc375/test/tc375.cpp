@@ -10,7 +10,14 @@
 EspClass ESP;
 static uint64_t started;
 // Starts shortly before it wraps, and runs 0.01 % fast.
-static uint64_t ticks64() { return 0xFFFFFFFFull - 2ull * TICK_HZ + (uint64_t)((double)(micros64() - started) * 100.01); }
+static uint64_t real() { return 0xFFFFFFFFull - 2ull * TICK_HZ + (uint64_t)((double)(micros64() - started) * 100.01); }
+// A busy computer may stop this program for a while. The chip's clock then stands still too:
+// it advances by at most `most` in one pass of the main loop, and catches up over the next ones.
+static uint64_t shown, most = TICK_HZ / 1000;
+static uint64_t ticks64() {
+    const uint64_t t = real();
+    return t < shown + most ? t : shown + most;
+}
 uint32_t ticks() { return (uint32_t)ticks64(); }
 void setUartBaud(uint8_t, uint32_t) {}
 static uint32_t bitrate = CAN_BITRATE;
@@ -87,9 +94,11 @@ static int printBits() {
 int main(int, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     started = micros64();
+    shown = real();
     if (!strcmp(argv[1], "ring")) return checkRing();
     if (!strcmp(argv[1], "bits")) return printBits();
     const bool flood = !strcmp(argv[1], "flood");
+    if (flood) most = 60ull * TICK_HZ; // here it has to overflow
     const uint8_t id[8] = {1, 2, 3, 4, 5, 6, 7, 8};
     probe.begin(id);
     WiFiServer server{0};
@@ -107,7 +116,7 @@ int main(int, char **argv) {
             client.stop();
             client = c;
         }
-        const uint64_t t = ticks64();
+        const uint64_t t = shown = ticks64();
         for (; line <= t; line += STEP) {
             // D0 runs at 50 Hz, D1 is its inverse, D7 stays high. In a flood D2 never rests.
             const bool on = line / (TICK_HZ / 100) % 2;
@@ -127,7 +136,8 @@ int main(int, char **argv) {
             canMessage(can + TICK_HZ / 250, 0x7FF, BB_CAN_REMOTE, 2, 0);
             if (messages == 300) canMessage(can + TICK_HZ / 200, BB_CAN_ERR_CRC, BB_CAN_ERROR, 0, 0);
         }
-        while (probe.analog.isDue((uint32_t)t)) {
+        // Asked at the very moment, as core 2 would, and not as late as this loop is.
+        while ((int32_t)((uint32_t)t - probe.analog.due) >= 0 && probe.analog.isDue(probe.analog.due)) {
             // Input k rests at k / 16 of the range; the last one is a sine.
             static Turn turn;
             const double at = (double)probe.analog.due / TICK_HZ;

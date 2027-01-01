@@ -34,7 +34,7 @@ $(OUT)/tc375.hex: $(OUT)/tc375.elf
 	$(CROSS)objcopy -O ihex $< $@
 	$(CROSS)size $<
 $(OUT)/tc375.elf: $(OBJECTS) | driver-check
-	$(CROSS)g++ -mtc162 -nostartfiles -T $(LINK) -Wl,--gc-sections -Wl,-n -Wl,-Map=$(OUT)/tc375.map $(OBJECTS) -o $@
+	$(CROSS)g++ -mtc162 -nocrt0 -T $(LINK) -Wl,--gc-sections -Wl,-n -Wl,-Map=$(OUT)/tc375.map $(OBJECTS) -o $@
 $(OUT)/%.o: %.cpp $(wildcard *.h) | driver-check
 	@mkdir -p $(@D)
 	$(CROSS)g++ $(FLAGS) -std=gnu++14 -Wall -Wextra -fno-exceptions -fno-rtti -fno-threadsafe-statics -c $< -o $@

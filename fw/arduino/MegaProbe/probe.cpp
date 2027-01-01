@@ -93,7 +93,7 @@ void Probe::open(uint8_t type, uint8_t channel, uint8_t flags, uint64_t t) {
 // Adds the checksum and turns the frame into COBS where it stands. That works as long as
 // there is a zero at least every 254 bytes, which the header and every record of a HELLO have.
 void Probe::close() {
-    if (n + 3 > sizeof tx) return; // does not fit: names are far too long
+    if ((size_t)n + 3 > sizeof tx) return; // does not fit: names are far too long
     const uint16_t len = n - frame - 17;
     uint8_t *h = tx + frame + 1;
     h[4] = (uint8_t)seq;
